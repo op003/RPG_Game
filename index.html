@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RPG_Game — ตำนานหุบเขาแห่งรุ่งอรุณสุดท้าย</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- ===== START ===== -->
+      <section id="screen-start" class="screen active">
+        <div class="panel start-panel">
+          <div class="title-ornament">⚜️</div>
+          <h1 class="game-title">RPG_GAME</h1>
+          <p class="game-subtitle">— ตำนานหุบเขาแห่งรุ่งอรุณสุดท้าย —</p>
+          <button id="btn-start" class="btn btn-primary btn-big">▶ เริ่มเกม</button>
+          <button id="btn-continue" class="btn btn-ghost btn-big hidden">📂 โหลดเกมที่บันทึกไว้</button>
+          <p class="hint">สร้างจากแนวคิดอ้างอิง: jynew · OpenMW · Dialogic · OpenRPG</p>
+        </div>
+      </section>
+
+      <!-- ===== NAME (D10) ===== -->
+      <section id="screen-name" class="screen">
+        <div class="panel">
+          <div class="step-badge">ขั้นตอนที่ 1 / 3</div>
+          <h2>📝 กรุณากรอกชื่อของคุณ</h2>
+          <input
+            id="input-name"
+            class="text-input"
+            type="text"
+            maxlength="20"
+            placeholder="พิมพ์ชื่อตัวละคร..."
+            autocomplete="off"
+          />
+          <div class="btn-row">
+            <button id="btn-name-back" class="btn btn-ghost">← ย้อนกลับ</button>
+            <button id="btn-name-ok" class="btn btn-primary">ยืนยันชื่อ →</button>
+          </div>
+          <p id="name-error" class="error hidden">กรุณากรอกชื่อก่อน</p>
+        </div>
+      </section>
+
+      <!-- ===== CLASS (D10) ===== -->
+      <section id="screen-class" class="screen">
+        <div class="panel wide">
+          <div class="step-badge">ขั้นตอนที่ 2 / 3</div>
+          <h2>⚔️ กรุณาเลือกอาชีพของคุณ</h2>
+          <p class="player-name-line">ตัวละคร: <strong id="class-player-name"></strong></p>
+          <div id="class-grid" class="class-grid"><!-- filled by JS --></div>
+          <div class="btn-row">
+            <button id="btn-class-back" class="btn btn-ghost">← ย้อนกลับ</button>
+            <button id="btn-class-ok" class="btn btn-primary" disabled>ยืนยันอาชีพ →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== CONFIRM (D10) ===== -->
+      <section id="screen-confirm" class="screen">
+        <div class="panel">
+          <div class="step-badge">ขั้นตอนที่ 3 / 3</div>
+          <h2>🛡️ ยืนยันตัวละคร</h2>
+          <div id="confirm-summary" class="confirm-summary"></div>
+          <div class="btn-row">
+            <button id="btn-confirm-back" class="btn btn-ghost">← แก้ไข</button>
+            <button id="btn-confirm-go" class="btn btn-primary btn-big">🚀 เข้าสู่โลกแห่งการผจญภัย</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== GAME ===== -->
+      <section id="screen-game" class="screen">
+        <header id="game-header">
+          <div class="hdr-left">
+            <span id="hdr-name" class="hdr-name"></span>
+            <span id="hdr-class" class="hdr-class"></span>
+            <span id="hdr-level" class="hdr-level"></span>
+          </div>
+          <div class="hdr-bars">
+            <div class="bar hp"><label>HP</label><div class="bar-track"><div id="bar-hp" class="bar-fill hp-fill"></div></div><span id="txt-hp"></span></div>
+            <div class="bar mp"><label>MP</label><div class="bar-track"><div id="bar-mp" class="bar-fill mp-fill"></div></div><span id="txt-mp"></span></div>
+          </div>
+          <div class="hdr-right">
+            <span id="hdr-gold" title="ทอง">💰</span>
+          </div>
+        </header>
+
+        <main id="game-main">
+          <div id="log" class="log"></div>
+
+          <!-- battle panel (D11) -->
+          <div id="battle-panel" class="battle-panel hidden">
+            <div class="enemy-card">
+              <div class="enemy-icon" id="enemy-icon">🐺</div>
+              <div class="enemy-info">
+                <div id="enemy-name" class="enemy-name"></div>
+                <div class="bar hp"><div class="bar-track"><div id="enemy-hp-fill" class="bar-fill hp-fill"></div></div><span id="enemy-hp-txt"></span></div>
+              </div>
+            </div>
+            <div id="battle-round" class="battle-round"></div>
+            <div id="battle-actions" class="battle-actions"></div>
+          </div>
+
+          <!-- choices -->
+          <div id="choices" class="choices"></div>
+
+          <!-- continue button for narration -->
+          <div id="continue-row" class="continue-row">
+            <button id="btn-continue-story" class="btn btn-primary hidden">▶ ดำเนินเรื่อง</button>
+          </div>
+        </main>
+
+        <footer id="toolbar">
+          <button class="tool" data-panel="status" title="สเตตัส">📊 สถานะ</button>
+          <button class="tool" data-panel="inventory" title="ไอเทม">🎒 ไอเทม</button>
+          <button class="tool" data-panel="history" title="ประวัติ">📜 ประวัติ</button>
+          <button class="tool" id="tool-save">💾 บันทึก</button>
+          <button class="tool" id="tool-load">📂 โหลด</button>
+          <button class="tool" data-panel="help" title="ช่วยเหลือ">❓ วิธีเล่น</button>
+        </footer>
+
+        <!-- side panels -->
+        <div id="side-panel" class="side-panel hidden">
+          <div class="side-head"><span id="side-title"></span><button id="side-close" class="side-close">✕</button></div>
+          <div id="side-body" class="side-body"></div>
+        </div>
+
+        <div id="toast" class="toast hidden"></div>
+      </section>
+
+      <!-- ===== GAME OVER ===== -->
+      <section id="screen-gameover" class="screen">
+        <div class="panel">
+          <h2 class="gameover-title">💀 คุณล้มลง...</h2>
+          <p>การผจญภัยจบลงที่นี่ — แต่ตำนานยังไม่จบ</p>
+          <div class="btn-row">
+            <button id="btn-go-load" class="btn btn-primary">📂 โหลดเกมล่าสุด</button>
+            <button id="btn-go-restart" class="btn btn-ghost">🔄 เริ่มใหม่</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

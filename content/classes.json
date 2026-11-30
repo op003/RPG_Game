@@ -1,0 +1,46 @@
+{
+  "warrior": {
+    "id": "warrior",
+    "name": "นักรบ",
+    "icon": "⚔️",
+    "desc": "HP สูง ดาเมจหนัก เกราะหนัก — ลุยตรงๆ ทนทาน",
+    "base": { "maxHp": 120, "maxMp": 20, "str": 14, "dex": 10, "int": 8, "vit": 13, "atk": 4 },
+    "skills": [
+      { "id": "power_strike", "name": "ฟันหนัก", "mp": 5, "power": 16, "target": "one", "desc": "โจมตีแรงรวมพลังทั้งร่าง" },
+      { "id": "warcry", "name": "คำรามรบ", "mp": 8, "power": 10, "target": "one", "desc": "คำรามเพิ่มดาเมจ (โจมตีแรงปานกลางแต่แม่นยำสูง)" }
+    ]
+  },
+  "rogue": {
+    "id": "rogue",
+    "name": "โจร",
+    "icon": "🗡️",
+    "desc": "เร็ว หลบเก่ง คริติคอลบ่อย — บางแต่ตายยากถ้าเล่นดี",
+    "base": { "maxHp": 90, "maxMp": 30, "str": 10, "dex": 16, "int": 10, "vit": 10, "atk": 3 },
+    "skills": [
+      { "id": "backstab", "name": "ดาบหลัง", "mp": 6, "power": 18, "target": "one", "desc": "โจมตีจุดอ่อน โอกาสคริติคอลสูง" },
+      { "id": "fan_knives", "name": "กริชกวาด", "mp": 8, "power": 11, "target": "one", "desc": "รัวกริชหลายครั้ง" }
+    ]
+  },
+  "mage": {
+    "id": "mage",
+    "name": "จอมเวท",
+    "icon": "🔮",
+    "desc": "เวทธาตุทำลายล้างสูงสุด — MP จำกัด ต้องจัดสรรดีๆ",
+    "base": { "maxHp": 70, "maxMp": 60, "str": 6, "dex": 10, "int": 17, "vit": 8, "atk": 2 },
+    "skills": [
+      { "id": "fireball", "name": "ลูกไฟ", "mp": 10, "power": 20, "target": "one", "desc": "เวทธาตุไฟทำลายล้างสูง" },
+      { "id": "frost_bolt", "name": "น้ำแข็งทะลุ", "mp": 7, "power": 14, "target": "one", "desc": "เวทน้ำแข็งเจาะเกราะ" }
+    ]
+  },
+  "cleric": {
+    "id": "cleric",
+    "name": "นักบวช",
+    "icon": "✨",
+    "desc": "รักษาตัวเอง/ทีม ฟื้น HP — ตีไม่แรงแต่อึดสุดในระยะยาว",
+    "base": { "maxHp": 100, "maxMp": 50, "str": 10, "dex": 9, "int": 12, "vit": 13, "atk": 3 },
+    "skills": [
+      { "id": "smite", "name": "ฟาดศักดิ์สิทธิ์", "mp": 6, "power": 14, "target": "one", "desc": "ไม้เท้าศักดิ์สิทธิ์ทุบศัตรู" },
+      { "id": "heal", "name": "รักษาบาดแผล", "mp": 10, "power": 0, "heal": 35, "target": "self", "desc": "ฟื้น HP 35 หน่วย" }
+    ]
+  }
+}

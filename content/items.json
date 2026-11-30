@@ -1,0 +1,18 @@
+{
+  "potion_small": {
+    "id": "potion_small",
+    "name": "ยาฟื้นเล็ก",
+    "icon": "🧪",
+    "type": "consumable",
+    "heal": 40,
+    "desc": "ฟื้น HP 40 หน่วย"
+  },
+  "potion_big": {
+    "id": "potion_big",
+    "name": "ยาฟื้นใหญ่",
+    "icon": "🍾",
+    "type": "consumable",
+    "heal": 100,
+    "desc": "ฟื้น HP 100 หน่วย"
+  }
+}
