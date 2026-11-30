@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 0.3.0 — 2026-11-30
+
+### Added
+- **🌍 Open World (D13)** — แมพ 3 ใบเชื่อมอิสระ: `town` ↔ `forest` ↔ `cave` ออก exit ได้ตลอด ไม่ล็อกเนื้อเรื่อง
+- **แผนที่ป่า + ถ้ำ**: `content/maps/forest.json` (24×30) / `cave.json` (20×22) — gen ด้วย `scripts/gen_forest.py` / `gen_cave.py` + preview
+- **exit/spawns ใน trigger JSON** — `switchToMap(to, spawn)` ข้ามแมพ + จำตำแหน่งผู้เล่นในเซฟ (`state.pos`)
+- **Roamers**: มอนสเตอร์เดินในแมพ (หมาป่าป่า/หนูยักษ์/สไลม์ถ้ำ) — contact → battle; ชนะ → หายจากแมพ (ไม่แตะ timeline, ไม่ autosave), หนี → cooldown 5 วิ
+- **📋 ปุ่มเควส** — แผง journal: objective ปัจจุบัน + บันทึกทำสำเร็จ ( `state.journal` )
+- **explore effect + `journal`** — objective ชี้เป้า; ถ้าเป้าหมายอยู่แมพอื่น → hint แทน marker (ไม่บัง)
+- **`onEnter` reaction** — trigger เล่น timeline อัตโนมัติเมื่อก้าวเข้า (เช่น คำเตือนปากถ้ำเมื่อยังไม่มีใบอนุญาต)
+- **เนื้อเรื่องใหม่ 33 events**: ป้ายกิลด์ → โรงเตี๊ยม → ประตูใต้ → ถ้ำ (battle ในห้องลึก) — `cave_locked.json` แยกด้วย
+- Monster ใหม่ 3 ตัว + sprite จาก dungeon sheet (crops → `public/assets/battlers/`)
+
+### Changed
+- `src/world/world.ts` — multi-map registry, spawns ตามชื่อ, marker recheck ทุกครั้งที่เปลี่ยนแมพ
+- autosave เพิ่ม: ทุกครั้งที่เปลี่ยนแมพ (บันทึกแมพ+ตำแหน่งล่าสุด)
+
 ## 0.2.0 — 2026-11-30
 
 ### Added

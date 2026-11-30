@@ -71,7 +71,7 @@ export type TimelineEvent =
   | { type: "set"; key: string; value: boolean | number | string }
   | { type: "if"; condition: Condition; then: number; else?: number }
   | { type: "jump"; to: number }
-  | { type: "explore"; trigger: string }
+  | { type: "explore"; trigger: string; journal?: string }
   | { type: "reward"; gold?: number; itemId?: string; qty?: number }
   | { type: "battle"; monsterId: string }
   | { type: "end"; text?: string };
@@ -89,6 +89,7 @@ export interface BattleState {
   monsterHp: number;
   round: number;
   over: null | "win" | "lose" | "fled";
+  source?: "timeline" | "roam"; // roam = เจอศัตรูเดินในแมพ (open world)
 }
 
 /* ---------- Game state (D4) ---------- */
@@ -117,6 +118,10 @@ export interface GameState {
   scene: { timelineId: string; index: number };
   history: string[];
   battle: BattleState | null;
+  map: string;                              // แมพปัจจุบัน (open world)
+  pos?: { x: number; y: number };           // ตำแหน่งล่าสุด (ไทล์) สำหรับโหลดเซฟ
+  objective: { trigger: string; text: string } | null; // เป้าหมายปัจจุบัน
+  journal: string[];                        // บันทึกเควส
 }
 
 export interface SaveFile {

@@ -1,277 +1,457 @@
+/**
+ * world.ts — Phaser explorable world (v0.3.0 Open World)
+ * - Multi-map registry: town / forest / cave (JSON per map: content/maps/*.json)
+ * - exit อิสระ (switchMap), spawns ตามชื่อ, onEnter dispatch ให้ main (เนื้อเรื่อง)
+ * - Roamers: มอนสเตอร์เดินในแมพ → contact → callbacks.onRoamContact
+ * พูดกับ main.ts ผ่าน: CustomEvent "rpg-trigger" | "rpg-mapchange" + callbacks
+ */
 import Phaser from "phaser";
-import townRaw from "../../content/maps/town.json";
 
-/* ---------- map data (จาก scripts/gen_town.py) ---------- */
+import townRaw from "../../content/maps/town.json";
+import forestRaw from "../../content/maps/forest.json";
+import caveRaw from "../../content/maps/cave.json";
+
+const asset = (p: string) => import.meta.env.BASE_URL + "assets/" + p;
+
+/* ---------------- map schema ---------------- */
+interface TileRef { t: [number, number]; c?: boolean }
+interface LowO { x: number; y: number; t: TileRef["t"] }
+interface HighO { x: number; y: number; t: TileRef["t"] }
+interface NpcDef { id: string; name: string; x: number; y: number; sprite: string; facing: "up" | "down" | "left" | "right"; timelineId: string; tag: string }
+interface TriggerDef {
+  id: string; x: number; y: number; w: number; h: number;
+  exit?: { to: string; spawn: string };
+  onEnter?: { timeline: string; once?: string; require?: unknown };
+}
+interface RoamerDef { id: string; monsterId: string; sprite: string; x: number; y: number; area: [number, number, number, number] }
 interface MapData {
-  id: string;
-  name: string;
-  tileset: string;
-  tileSize: number;
-  width: number;
-  height: number;
-  spawn: { x: number; y: number; facing: string };
+  id: string; name: string; tileset: string; tileSize: number;
+  width: number; height: number;
+  spawn: { x: number; y: number; facing: NpcDef["facing"] };
+  spawns?: Record<string, { x: number; y: number; facing: NpcDef["facing"] }>;
   ground: number[][][];
-  low: { x: number; y: number; t: number[] }[];
-  high: { x: number; y: number; t: number[] }[];
-  collisions: number[][];
-  triggers: { id: string; x: number; y: number; w: number; h: number }[];
-  npcs: { id: string; x: number; y: number; facing: string; timeline: string; sprite: string }[];
+  low: LowO[]; high: HighO[]; collisions: number[][];
+  triggers: TriggerDef[];
+  npcs: NpcDef[];
+  roamers?: RoamerDef[];
 }
 
-const MAP = townRaw as unknown as MapData;
-const T = MAP.tileSize;
+const TOWN = townRaw as unknown as MapData;
+const FOREST = forestRaw as unknown as MapData;
+const CAVE = caveRaw as unknown as MapData;
+const REGISTRY: Record<string, MapData> = { town: TOWN, forest: FOREST, cave: CAVE };
+
+let startMapId = "town";
+let startPos: { x: number; y: number } | undefined;
+export function setStartMap(id: string, pos?: { x: number; y: number }): void {
+  if (REGISTRY[id]) startMapId = id;
+  startPos = pos;
+}
+export function getCurrentMapId(): string | null {
+  return sceneRef?.getMapId() ?? null;
+}
+export function hasTrigger(mapId: string, triggerId: string): boolean {
+  return !!REGISTRY[mapId]?.triggers.some((t) => t.id === triggerId);
+}
 
 export interface WorldCallbacks {
-  onTrigger: (triggerId: string) => void;
-  onNpcTalk: (timelineId: string) => void;
+  onTrigger: (def: TriggerDef) => void;
+  onNpcTalk: (timelineId: string, npcName: string) => void;
+  onRoamContact: (monsterId: string, roamerId: string) => void;
+  onMapChange: (mapId: string, x: number, y: number) => void;
 }
 
-let movementEnabled = false;
-export function setMovementEnabled(v: boolean): void {
-  movementEnabled = v;
+let movementEnabled = true;
+let targetTrigger: string | null = null;
+let sceneRef: WorldScene | null = null;
+
+export function setMovementEnabled(on: boolean): void {
+  movementEnabled = on;
+  sceneRef?.applyInput();
 }
 export function isMovementEnabled(): boolean {
   return movementEnabled;
 }
-
-let targetTrigger: string | null = null;
 export function setTargetTrigger(id: string | null): void {
   targetTrigger = id;
 }
-
-/* frame indices ในชีต 18x18 (4 คอลัมน์ x 9 แถว) */
-const ANIM = {
-  walk_down: [20, 21, 22, 23],
-  walk_right: [24, 25, 26, 27],
-  walk_up: [28, 29, 30, 31],
-  walk_left: [32, 33, 34, 35],
-  idle_down: 0,
-  idle_right: 8,
-  idle_up: 12,
-  idle_left: 16,
-} as const;
+export function removeRoamer(roamerId: string): void {
+  sceneRef?.removeRoamer(roamerId);
+}
+export function switchToMap(toId: string, spawnName?: string, pos?: { x: number; y: number }): void {
+  sceneRef?.switchMap(toId, spawnName, pos);
+}
+export function getPlayerTile(): { x: number; y: number } | null {
+  return sceneRef?.getPlayerTile() ?? null;
+}
 
 const SPEED = 85;
 
 class WorldScene extends Phaser.Scene {
+  private cb!: WorldCallbacks;
+  private mapData!: MapData;
+  private groundLayer!: Phaser.Tilemaps.TilemapLayer;
+  private collLayer!: Phaser.Tilemaps.TilemapLayer;
+  private lowLayer!: Phaser.Tilemaps.TilemapLayer;
+  private highLayer!: Phaser.Tilemaps.TilemapLayer;
+  private triggerZones: Phaser.GameObjects.Zone[] = [];
+  private npcSprites: Phaser.GameObjects.Sprite[] = [];
+  private roamerSprites: { sprite: Phaser.GameObjects.Sprite; def: RoamerDef; nextAt: number; tx: number; ty: number; contactUntil: number }[] = [];
   private player!: Phaser.Physics.Arcade.Sprite;
-  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
-  private triggerZones: { zone: Phaser.GameObjects.Zone; id: string; inside: boolean }[] = [];
-  private npcZones: { zone: Phaser.GameObjects.Zone; timeline: string; inside: boolean }[] = [];
-  private targetGfx?: Phaser.GameObjects.Graphics;
-  private facing = "up";
+  private cursor!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private space!: Phaser.Input.Keyboard.Key;
+  private eKey!: Phaser.Input.Keyboard.Key;
+  private targetGfx!: Phaser.GameObjects.Graphics;
+  private colliders: Phaser.Physics.Arcade.Collider[] = [];
+  private lastTriggerId: string | null = null;
+  private animsDone = false;
 
   constructor() {
     super("world");
   }
 
+  getMapId(): string {
+    return this.mapData?.id ?? "";
+  }
+
   preload(): void {
-    const base = import.meta.env.BASE_URL;
-    const tsUrl = base.replace(/\/$/, "") + "/" + MAP.tileset;
-    this.load.image("townTiles", tsUrl);
-    this.load.spritesheet("pc", base.replace(/\/$/, "") + "/assets/characters/character_generic.png", {
-      frameWidth: 18,
-      frameHeight: 18,
-    });
-    this.load.spritesheet("gobot", base.replace(/\/$/, "") + "/assets/characters/gobot_field.png", {
-      frameWidth: 18,
-      frameHeight: 18,
-    });
+    const tilesets = new Set([TOWN.tileset, FOREST.tileset, CAVE.tileset]);
+    for (const t of tilesets) this.load.image(t.replace("assets/", ""), asset(t.replace("assets/", "")));
+    this.load.image("pc", asset("characters/character_generic.png"));
+    this.load.image("gobot", asset("characters/gobot_field.png"));
+    for (const m of Object.values(REGISTRY)) {
+      for (const r of m.roamers ?? []) this.load.image(r.sprite, asset(r.sprite.replace("assets/", "")));
+    }
   }
 
   create(): void {
-    const W = MAP.width;
-    const H = MAP.height;
+    sceneRef = this;
+    this.animsWalking();
 
-    const map = this.make.tilemap({ tileWidth: T, tileHeight: T, width: W, height: H });
-    const tiles = map.addTilesetImage("town", "townTiles", T, T, 0, 0)!;
-    const groundL = map.createBlankLayer("ground", tiles)!.setDepth(0);
-    const lowL = map.createBlankLayer("low", tiles)!.setDepth(1);
-    const highL = map.createBlankLayer("high", tiles)!.setDepth(99999);
-
-    const idx = (t: number[]) => t[1] * 12 + t[0]; // 12 คอลัมน์เต็มต่อแถว
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        groundL.putTileAt(idx(MAP.ground[y][x]), x, y);
-      }
+    const kb = this.input.keyboard;
+    if (kb) {
+      this.cursor = kb.createCursorKeys();
+      this.space = kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+      this.eKey = kb.addKey(Phaser.Input.Keyboard.KeyCodes.E);
+      kb.on("keydown-A", () => this.tryNpcTalk());
+      kb.on("keydown-D", () => this.tryNpcTalk());
     }
-    MAP.low.forEach((o) => lowL.putTileAt(idx(o.t), o.x, o.y));
-    MAP.high.forEach((o) => highL.putTileAt(idx(o.t), o.x, o.y));
 
-    // ---- ฟิสิกส์ ----
-    this.physics.world.setBounds(0, 0, W * T, H * T);
-
-    const solid = this.physics.add.staticGroup();
-    MAP.collisions.forEach(([x, y, w, h]) => {
-      const zone = this.add.zone(x * T + (w * T) / 2, y * T + (h * T) / 2, w * T, h * T);
-      this.physics.add.existing(zone, true);
-      solid.add(zone);
-    });
-
-    // ---- player ----
-    const sp = MAP.spawn;
-    this.player = this.physics.add.sprite(sp.x * T + T / 2, sp.y * T + T / 2, "pc", ANIM.idle_up);
-    this.player.setCollideWorldBounds(true);
-    (this.player.body as Phaser.Physics.Arcade.Body).setSize(10, 8).setOffset(4, 9);
-    this.player.setDepth(this.player.y + 100);
-    this.physics.add.collider(this.player, solid);
-
-    // ---- anims ----
-    const mk = (key: string, frames: number[], rate: number) => {
-      if (!this.anims.exists(key)) {
-        this.anims.create({
-          key,
-          frames: frames.map((f) => ({ key: "pc", frame: f })),
-          frameRate: rate,
-          repeat: -1,
-        });
-      }
-    };
-    mk("walk_down", [...ANIM.walk_down], 10);
-    mk("walk_right", [...ANIM.walk_right], 10);
-    mk("walk_up", [...ANIM.walk_up], 10);
-    mk("walk_left", [...ANIM.walk_left], 10);
-
-    // ---- triggers (walk-on) ----
-    MAP.triggers.forEach((t) => {
-      const zone = this.add.zone(t.x * T + (t.w * T) / 2, t.y * T + (t.h * T) / 2, t.w * T, t.h * T);
-      this.triggerZones.push({ zone, id: t.id, inside: false });
-    });
-
-    // ---- NPCs ----
-    MAP.npcs.forEach((n) => {
-      const spr = this.physics.add.sprite(n.x * T + T / 2, n.y * T + T / 2, n.sprite, this.idleFrame(n.facing));
-      spr.body.setEnable(false);
-      spr.setDepth(spr.y + 100);
-      spr.setFlipX(n.facing === "left");
-      const zone = this.add.zone(n.x * T + T / 2, n.y * T + T / 2, T + 6, T + 6);
-      this.npcZones.push({ zone, timeline: n.timeline, inside: false });
-      // คำใบ้เล็กๆ เหนือหัว
-      const tag = this.add
-        .text(n.x * T + T / 2, n.y * T - 10, "💬", { fontSize: "12px" })
-        .setOrigin(0.5)
-        .setDepth(99998);
-      this.tweens.add({ targets: tag, y: tag.y - 4, duration: 700, yoyo: true, repeat: -1 });
-    });
-
-    // ---- target marker ----
-    this.targetGfx = this.add.graphics().setDepth(99990);
-
-    // ---- camera ----
-    this.cameras.main.setBounds(0, 0, W * T, H * T);
-    this.cameras.main.setZoom(2);
-    this.cameras.main.startFollow(this.player, true, 0.15, 0.15);
-    this.cameras.main.roundPixels = true;
-
-    // ---- input ----
-    const kb = this.input.keyboard!;
-    this.keys = {
-      W: kb.addKey("W"),
-      A: kb.addKey("A"),
-      S: kb.addKey("S"),
-      D: kb.addKey("D"),
-      UP: kb.addKey("UP"),
-      DOWN: kb.addKey("DOWN"),
-      LEFT: kb.addKey("LEFT"),
-      RIGHT: kb.addKey("RIGHT"),
-      SPACE: kb.addKey("SPACE"),
-      E: kb.addKey("E"),
-    };
+    this.buildMap(startMapId, undefined, startPos);
+    startPos = undefined;
+    this.applyInput();
   }
 
-  private idleFrame(facing: string): number {
-    return facing === "up" ? ANIM.idle_up : facing === "left" ? ANIM.idle_left : facing === "right" ? ANIM.idle_right : ANIM.idle_down;
+  private animsWalking(): void {
+    if (this.animsDone) return;
+    this.animsDone = true;
+    const mk = (name: string, start: number, end: number) => {
+      if (this.anims.exists(name)) return;
+      this.anims.create({
+        key: name,
+        frames: this.anims.generateFrameNumbers("pc", { start, end }),
+        frameRate: 8,
+        repeat: -1,
+      });
+    };
+    mk("walk-down", 20, 23);
+    mk("walk-left", 24, 27);
+    mk("walk-right", 28, 31);
+    mk("walk-up", 32, 35);
   }
 
-  update(): void {
-    const k = this.keys;
-    let vx = 0;
-    let vy = 0;
-    if (movementEnabled) {
-      if (k.A.isDown || k.LEFT.isDown) vx = -1;
-      else if (k.D.isDown || k.RIGHT.isDown) vx = 1;
-      if (k.W.isDown || k.UP.isDown) vy = -1;
-      else if (k.S.isDown || k.DOWN.isDown) vy = 1;
-    }
-    const body = this.player.body as Phaser.Physics.Arcade.Body;
-    body.setVelocity(vx * SPEED, vy * SPEED);
-    if (vx !== 0 && vy !== 0) {
-      body.velocity.normalize().scale(SPEED);
-    }
+  /* ---------- map build / switch ---------- */
+  private buildMap(mapId: string, spawnName?: string, pos?: { x: number; y: number }): void {
+    const map = REGISTRY[mapId];
+    if (!map) return;
+    this.clearMap();
+    this.mapData = map;
 
-    if (vx < 0) { this.facing = "left"; }
-    else if (vx > 0) { this.facing = "right"; }
-    if (vy < 0 && vx === 0) this.facing = "up";
-    else if (vy > 0 && vx === 0) this.facing = "down";
-    else if (vx !== 0 && vy === 0) this.facing = vx < 0 ? "left" : "right";
+    const tilesetKey = map.tileset.replace("assets/", "");
+    // JSON เก็บเป็นคู่ [col,row] → Phaser ต้องการ index = col + row*12
+    const dataIdx = map.ground.map((row) => row.map((t) => t[0] + t[1] * 12));
+    const tilemap = this.make.tilemap({ data: dataIdx, tileWidth: map.tileSize, tileHeight: map.tileSize });
+    const ts = tilemap.addTilesetImage("tiles", tilesetKey, map.tileSize, map.tileSize)!;
 
-    if (vx !== 0 || vy !== 0) {
-      this.player.anims.play(`walk_${this.facing}`, true);
-    } else {
-      this.player.anims.stop();
-      this.player.setFrame(this.idleFrame(this.facing));
-    }
-    this.player.setDepth(this.player.y + 100);
+    this.groundLayer = tilemap.createLayer(0, ts, 0, 0)!;
+    this.groundLayer.setDepth(0);
+    this.groundLayer.setCollisionByProperty({ c: true });
 
-    // walk-on triggers
-    const pb = this.player.getBounds();
-    this.triggerZones.forEach((t) => {
-      const inside = Phaser.Geom.Intersects.RectangleToRectangle(pb, t.zone.getBounds());
-      if (inside && !t.inside) {
-        // onEnter
-        window.dispatchEvent(new CustomEvent("rpg-trigger", { detail: t.id }));
-      }
-      t.inside = inside;
-    });
+    this.lowLayer = tilemap.createBlankLayer("low", ts)!;
+    this.lowLayer.setDepth(1);
+    for (const o of map.low) this.lowLayer.putTileAt(o.t[0] + o.t[1] * 12, o.x, o.y);
 
-    // NPC talk (Space/E ขณะยืนใกล้)
-    let nearNpc: (typeof this.npcZones)[number] | null = null;
-    this.npcZones.forEach((n) => {
-      const inside = Phaser.Geom.Intersects.RectangleToRectangle(pb, n.zone.getBounds());
-      if (inside) nearNpc = n;
-      n.inside = inside;
-    });
-    if (nearNpc && Phaser.Input.Keyboard.JustDown(this.keys.SPACE) || nearNpc && Phaser.Input.Keyboard.JustDown(this.keys.E)) {
-      const n = nearNpc as (typeof this.npcZones)[number];
-      window.dispatchEvent(new CustomEvent("rpg-npc", { detail: n.timeline }));
-    }
+    this.highLayer = tilemap.createBlankLayer("high", ts)!;
+    this.highLayer.setDepth(99999);
+    for (const o of map.high) this.highLayer.putTileAt(o.t[0] + o.t[1] * 12, o.x, o.y);
 
-    // target marker
-    if (this.targetGfx) {
-      this.targetGfx.clear();
-      if (targetTrigger) {
-        const t = MAP.triggers.find((tr) => tr.id === targetTrigger);
-        if (t) {
-          const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 250);
-          this.targetGfx.lineStyle(2, 0xe8c368, 0.4 + pulse * 0.6);
-          this.targetGfx.strokeRect(t.x * T, t.y * T, t.w * T, t.h * T);
-          this.targetGfx.fillStyle(0xe8c368, 0.12 + pulse * 0.12);
-          this.targetGfx.fillRect(t.x * T, t.y * T, t.w * T, t.h * T);
+    // collision layer สำหรับ rectangles (มองไม่เห็น — physics ใช้ tile data)
+    this.collLayer = tilemap.createBlankLayer("coll", ts)!;
+    this.collLayer.setVisible(false);
+    for (const c of map.collisions) {
+      for (let y = 0; y < c[3]; y++) {
+        for (let x = 0; x < c[2]; x++) {
+          const t = this.collLayer.putTileAt(0, c[0] + x, c[1] + y); // index0 = ผนัง (0,0)
+          if (t) t.properties = { ...t.properties, c: true };
         }
       }
     }
+    this.collLayer.setCollisionByProperty({ c: true });
+
+    // spawn (pos = ตำแหน่งจากเซฟ ทับ spawn ปกติ)
+    const spawn = (spawnName && map.spawns?.[spawnName]) || map.spawn;
+    const px = pos ? pos.x * map.tileSize + 8 : spawn.x * map.tileSize + 8;
+    const py = pos ? pos.y * map.tileSize + 8 : spawn.y * map.tileSize + 8;
+    if (!this.player) {
+      this.player = this.physics.add.sprite(px, py, "pc");
+      this.player.setDepth(100);
+      this.player.setCollideWorldBounds(true);
+    } else {
+      this.player.setPosition(px, py);
+      this.player.body?.reset(px, py);
+    }
+    this.face(pos ? "down" : spawn.facing);
+    this.colliders.push(this.physics.add.collider(this.player, this.groundLayer));
+    this.colliders.push(this.physics.add.collider(this.player, this.collLayer));
+
+    // triggers
+    for (const def of map.triggers) {
+      const zone = this.add.zone(
+        def.x * map.tileSize + (def.w * map.tileSize) / 2,
+        def.y * map.tileSize + (def.h * map.tileSize) / 2,
+        def.w * map.tileSize,
+        def.h * map.tileSize,
+      );
+      this.physics.add.existing(zone, true);
+      zone.setData("def", def);
+      this.triggerZones.push(zone);
+      this.colliders.push(this.physics.add.overlap(this.player, zone, () => this.onTriggerZone(zone)));
+    }
+
+    // npcs
+    for (const npc of map.npcs) {
+      const s = this.physics.add.sprite(npc.x * 16 + 8, npc.y * 16 + 8, npc.sprite);
+      s.setDepth(100);
+      s.setCollideWorldBounds(true);
+      s.setData("npc", npc);
+      this.colliders.push(this.physics.add.collider(s, this.groundLayer));
+      this.colliders.push(this.physics.add.collider(s, this.collLayer));
+      this.npcSprites.push(s);
+      this.faceSprite(s, npc.facing);
+    }
+
+    // roamers
+    for (const r of map.roamers ?? []) {
+      const s = this.add.sprite(r.x * 16 + 8, r.y * 16 + 8, r.sprite);
+      s.setDepth(100);
+      const entry = { sprite: s, def: r, nextAt: 0, tx: s.x, ty: s.y, contactUntil: 0 };
+      this.roamerSprites.push(entry);
+      this.pickRoamerTarget(entry);
+    }
+
+    // camera + world bounds
+    this.cameras.main.setBounds(0, 0, map.width * map.tileSize, map.height * map.tileSize);
+    this.cameras.main.setZoom(2);
+    this.physics.world.setBounds(0, 0, map.width * map.tileSize, map.height * map.tileSize);
+    this.cameras.main.startFollow(this.player, true, 0.15, 0.15);
+
+    if (!this.targetGfx) this.targetGfx = this.add.graphics().setDepth(99998);
+
+    const tx = Math.floor(px / map.tileSize);
+    const ty = Math.floor(py / map.tileSize);
+    window.dispatchEvent(new CustomEvent("rpg-mapchange", { detail: { mapId, x: tx, y: ty } }));
+    this.cb?.onMapChange(mapId, tx, ty);
+  }
+
+  private clearMap(): void {
+    for (const c of this.colliders) this.physics.world.removeCollider(c);
+    this.colliders = [];
+    this.groundLayer?.destroy();
+    this.lowLayer?.destroy();
+    this.highLayer?.destroy();
+    this.collLayer?.destroy();
+    for (const z of this.triggerZones) z.destroy();
+    this.triggerZones = [];
+    for (const s of this.npcSprites) s.destroy();
+    this.npcSprites = [];
+    for (const r of this.roamerSprites) r.sprite.destroy();
+    this.roamerSprites = [];
+    this.targetGfx?.clear();
+    this.lastTriggerId = null;
+  }
+
+  switchMap(toId: string, spawnName?: string, pos?: { x: number; y: number }): void {
+    if (!REGISTRY[toId]) return;
+    this.buildMap(toId, spawnName, pos);
+    this.applyInput();
+  }
+
+  getPlayerTile(): { x: number; y: number } {
+    return { x: Math.floor(this.player.x / 16), y: Math.floor(this.player.y / 16) };
+  }
+
+  removeRoamer(roamerId: string): void {
+    const i = this.roamerSprites.findIndex((r) => r.def.id === roamerId);
+    if (i >= 0) {
+      this.roamerSprites[i].sprite.destroy();
+      this.roamerSprites.splice(i, 1);
+    }
+  }
+
+  private face(f: NpcDef["facing"]): void {
+    if (f === "down") this.player.setFrame(0);
+    else if (f === "up") this.player.setFrame(8);
+    else this.player.setFrame(4);
+  }
+  private faceSprite(s: Phaser.GameObjects.Sprite, f: NpcDef["facing"]): void {
+    if (f === "down") s.setFrame(0);
+    else if (f === "up") s.setFrame(8);
+    else s.setFrame(4);
+  }
+
+  applyInput(): void {
+    if (!this.player) return;
+    if (!movementEnabled) {
+      this.player.anims.stop();
+      this.cursor?.left.reset();
+      this.cursor?.right.reset();
+      this.cursor?.up.reset();
+      this.cursor?.down.reset();
+    }
+  }
+
+  private onTriggerZone(zone: Phaser.GameObjects.Zone): void {
+    if (!movementEnabled) return;
+    const def = zone.getData("def") as TriggerDef;
+    if (this.lastTriggerId === def.id) return; // ยืนนิ่งบน tile เดิม → ไม่ยิงซ้ำ
+    this.lastTriggerId = def.id;
+    window.dispatchEvent(new CustomEvent("rpg-trigger", { detail: def }));
+    this.cb?.onTrigger(def);
+  }
+
+  private tryNpcTalk(): void {
+    if (!movementEnabled) return;
+    const p = this.player;
+    let best: Phaser.GameObjects.Sprite | null = null;
+    let bestD = 26;
+    for (const s of this.npcSprites) {
+      const d = Phaser.Math.Distance.Between(p.x, p.y, s.x, s.y);
+      if (d < bestD) { bestD = d; best = s; }
+    }
+    if (best) {
+      const npc = best.getData("npc") as NpcDef;
+      this.faceSprite(p, p.x < best.x ? "right" : "left");
+      this.cb?.onNpcTalk(npc.timelineId, npc.name);
+    }
+  }
+
+  /* ---------- roamers ---------- */
+  private pickRoamerTarget(r: { def: RoamerDef; tx: number; ty: number }): void {
+    const [ax, ay, aw, ah] = r.def.area;
+    r.tx = (ax + Math.random() * aw) * 16 + 8;
+    r.ty = (ay + Math.random() * ah) * 16 + 8;
+  }
+
+  private updateRoamers(now: number): void {
+    for (const r of this.roamerSprites) {
+      const d = Phaser.Math.Distance.Between(r.sprite.x, r.sprite.y, r.tx, r.ty);
+      if (d < 3) {
+        if (now >= r.nextAt) {
+          this.pickRoamerTarget(r);
+          r.nextAt = now + 1200 + Math.random() * 2500;
+        }
+      } else {
+        const ang = Phaser.Math.Angle.Between(r.sprite.x, r.sprite.y, r.tx, r.ty);
+        r.sprite.x += Math.cos(ang) * 28 / 60;
+        r.sprite.y += Math.sin(ang) * 28 / 60;
+        if (Math.abs(Math.cos(ang)) > 0.3) r.sprite.setFlipX(Math.cos(ang) < 0);
+      }
+      if (movementEnabled && this.cb && now >= r.contactUntil) {
+        const dist = Phaser.Math.Distance.Between(r.sprite.x, r.sprite.y, this.player.x, this.player.y);
+        if (dist < 14) {
+          r.contactUntil = now + 5000; // กันย้ำทันทีหลังจบ battle (esp. ตอนหนี)
+          this.cb.onRoamContact(r.def.monsterId, r.def.id);
+        }
+      }
+      r.sprite.setDepth(r.sprite.y + 100);
+    }
+  }
+
+  /* ---------- loop ---------- */
+  update(_time: number, _delta: number): void {
+    if (!this.player || !this.mapData) return;
+    const now = this.time.now;
+    this.updateRoamers(now);
+
+    // marker (pulse)
+    this.targetGfx?.clear();
+    if (targetTrigger) {
+      const def = this.mapData.triggers.find((t) => t.id === targetTrigger);
+      if (def) {
+        const pulse = 0.6 + 0.4 * Math.sin(now / 250);
+        this.targetGfx.lineStyle(2, 0xffd34d, pulse);
+        this.targetGfx.strokeRect(def.x * 16 - 2, def.y * 16 - 2, def.w * 16 + 4, def.h * 16 + 4);
+        const cx = (def.x + def.w / 2) * 16;
+        const cy = (def.y + def.h / 2) * 16;
+        this.targetGfx.lineStyle(1, 0xffd34d, pulse * 0.5);
+        this.targetGfx.strokeRect(cx - 10, cy - 10, 20, 20);
+      }
+    }
+
+    if (!movementEnabled || !this.cursor) return;
+    const v = this.player.body as Phaser.Physics.Arcade.Body;
+    const left = this.cursor.left.isDown;
+    const right = this.cursor.right.isDown;
+    const up = this.cursor.up.isDown;
+    const down = this.cursor.down.isDown;
+    const active = left || right || up || down;
+
+    if (left && !right) { v.setVelocityX(-SPEED); this.player.setFlipX(true); }
+    else if (right && !left) { v.setVelocityX(SPEED); this.player.setFlipX(false); }
+    else v.setVelocityX(0);
+
+    if (up && !down) v.setVelocityY(-SPEED);
+    else if (down && !up) v.setVelocityY(SPEED);
+    else v.setVelocityY(0);
+
+    if (active) {
+      if (up) this.player.anims.play("walk-up", true);
+      else if (down) this.player.anims.play("walk-down", true);
+      else if (left) this.player.anims.play("walk-left", true);
+      else this.player.anims.play("walk-right", true);
+    } else {
+      this.player.anims.stop();
+      const f = Number(this.player.frame.name);
+      if (f !== 0 && f !== 4 && f !== 8 && f !== 12) this.player.setFrame(0);
+    }
+
+    if (Phaser.Input.Keyboard.JustDown(this.space)) this.tryNpcTalk();
+    if (Phaser.Input.Keyboard.JustDown(this.eKey)) this.tryNpcTalk();
   }
 }
 
-/* ---------- public API ---------- */
-let game: Phaser.Game | null = null;
-
-export function createWorld(parent: HTMLElement, callbacks: WorldCallbacks): void {
-  if (game) return;
-  window.addEventListener("rpg-trigger", (e) => {
-    callbacks.onTrigger((e as CustomEvent<string>).detail);
-  });
-  window.addEventListener("rpg-npc", (e) => {
-    callbacks.onNpcTalk((e as CustomEvent<string>).detail);
-  });
-  game = new Phaser.Game({
+export function createWorld(parent: HTMLElement, cb: WorldCallbacks): Phaser.Game {
+  return new Phaser.Game({
     type: Phaser.AUTO,
     parent,
     backgroundColor: "#101418",
     pixelArt: true,
-    roundPixels: true,
-    scale: { mode: Phaser.Scale.RESIZE, width: parent.clientWidth, height: parent.clientHeight },
-    physics: { default: "arcade", arcade: { debug: false } },
-    scene: WorldScene,
+    scale: {
+      mode: Phaser.Scale.RESIZE,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+      width: parent.clientWidth || window.innerWidth,
+      height: parent.clientHeight || window.innerHeight,
+    },
+    physics: {
+      default: "arcade",
+      arcade: { gravity: { x: 0, y: 0 }, debug: false },
+    },
+    scene: [WorldScene],
+    callbacks: {
+      postBoot: (game) => {
+        const scene = game.scene.getScene("world") as WorldScene;
+        if (scene) (scene as unknown as { cb: WorldCallbacks }).cb = cb;
+      },
+    },
   });
 }

@@ -133,12 +133,14 @@ rect_coll(17, H - 1, W - 17, 1)       # bottom-right
 # ---- triggers ( walk-on ) ----
 triggers.append({"id": "quest_board", "x": 14, "y": 6, "w": 2, "h": 1})
 triggers.append({"id": "tavern_door", "x": 5, "y": 8, "w": 1, "h": 1})
-triggers.append({"id": "south_gate", "x": 14, "y": 21, "w": 2, "h": 1})
+triggers.append({"id": "south_gate", "x": 14, "y": 21, "w": 2, "h": 1,
+                 "exit": {"to": "forest", "spawn": "from_town"}})
 
 # ---- NPCs ----
 npcs = [{"id": "villager", "x": 17, "y": 13, "facing": "left", "timeline": "villager", "sprite": "gobot"}]
 
 spawn = {"x": 14, "y": 19, "facing": "up"}
+spawns = {"from_forest": {"x": 14, "y": 19, "facing": "up"}}
 
 data = {
     "id": "town",
@@ -148,6 +150,7 @@ data = {
     "width": W,
     "height": H,
     "spawn": spawn,
+    "spawns": spawns,
     "ground": [[[t[0], t[1]] for t in row] for row in ground],
     "low": low,
     "high": high,

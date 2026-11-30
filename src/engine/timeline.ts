@@ -10,7 +10,7 @@ export interface ChoiceItem {
 export type RunnerEffect =
   | { kind: "choice"; prompt?: string; options: ChoiceItem[] }
   | { kind: "battle"; monsterId: string }
-  | { kind: "explore"; trigger: string }
+  | { kind: "explore"; trigger: string; journal?: string }
   | { kind: "ended"; text?: string }
   | { kind: "idle" };
 
@@ -19,7 +19,7 @@ export interface SceneRef {
   index: number;
 }
 
-function checkCondition(cond: Condition, flags: GameState["flags"]): boolean {
+export function checkCondition(cond: Condition, flags: GameState["flags"]): boolean {
   const v = flags[cond.flag];
   if (cond.truthy !== undefined) return cond.truthy ? !!v : !v;
   if (cond.equals !== undefined) return v === cond.equals;
@@ -89,7 +89,7 @@ export function runTimeline(
         return { kind: "choice", prompt: ev.prompt, options };
       }
       case "explore": {
-        return { kind: "explore", trigger: ev.trigger };
+        return { kind: "explore", trigger: ev.trigger, journal: ev.journal };
       }
       case "battle": {
         const monster = getMonster(ev.monsterId);

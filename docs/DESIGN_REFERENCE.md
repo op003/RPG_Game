@@ -126,6 +126,7 @@
 | D10 | **หน้าสร้างตัวละครเป็นขั้นตอนในเกม**: `START → "กรุณากรอกชื่อของคุณ" → "กรุณาเลือกอาชีพของคุณ" → ยืนยัน → เข้าโลก` — เป็น flow ที่เกม render เอง ไม่ใช่ถามนอกเกม | ตามที่ผู้เล่นสั่ง + Dialogic TextInput/Choice pattern |
 | D11 | **ต่อสู้แบบ round-based**: ผู้เล่นเลือก action+target ของทุกฝ่ายก่อน 1 รอบ → resolve ตามลำดับความเร็ว → สรุป | OpenRPG template round structure |
 | D12 | **presentation เป็นชั้นเดียวที่ถูกแทนได้** — engine (rules) ไม่ผูกกับ DOM/UI ทำให้วันหน้าอัปเกรด text → 2D map/ sprites ได้โดยไม่เขียน rules ใหม่ | WorkAdventure Svelte/Phaser split |
+| D13 | **Open World**: แมพหลายใบเชื่อมอิสระ (เมือง↔ป่า↔ถ้ำ) — ออก exit ได้ตลอด, เควสชี้เป้าแทนการล็อกทาง, roamers เดินในแมพ (สู้/หนีได้), story ผ่าน explore objective + `onEnter` reaction | OpenMW open-world (ideas only) + เลือกโดยผู้เล่น |
 
 ### สิ่งที่ "ไม่เอา" จากทุกโปรเจกต์
 - ❌ โค้ด/asset จริง (ลิขสิทธิ์: jynew = ชุมชนจำกัด, OpenMW = GPLv3, Dialogic = MIT → ใช้สิทธิ์ได้ แต่เป็น Godot addon ไม่ตรงกับแชทเกมเรา ยืมแต่แนวคิด, WorkAdventure = ไม่พบไฟล์ LICENSE ชัดเจน → ยืมแต่แนวคิด)

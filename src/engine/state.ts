@@ -1,4 +1,5 @@
 import { getClass } from "./content";
+import { getPlayerTile } from "../world/world";
 import type { GameState, SaveFile, StatKey } from "./types";
 
 export const SCHEMA_VERSION = 1;
@@ -34,10 +35,15 @@ export function createGame(name: string, classId: string): GameState {
     scene: { timelineId: "prologue", index: 0 },
     history: [],
     battle: null,
+    map: "town",
+    objective: null,
+    journal: [],
   };
 }
 
 export function saveGame(state: GameState): void {
+  const p = getPlayerTile(); // open world: จำตำแหน่งล่าสุดไว้ในเซฟ
+  if (p) state.pos = p;
   state.updatedAt = new Date().toISOString();
   const file: SaveFile = {
     version: SCHEMA_VERSION,
@@ -54,7 +60,12 @@ export function loadGame(): GameState | null {
     const file = JSON.parse(raw) as SaveFile;
     if (file.version !== SCHEMA_VERSION) return null; // D4: เช็ค schema version ก่อนโหลด
     if (!file.state || !file.state.player) return null;
-    return file.state;
+    const st = file.state;
+    // migration (v0.2 → v0.3): fields ใหม่
+    if (!st.map) st.map = "town";
+    if (st.objective === undefined) st.objective = null;
+    if (!st.journal) st.journal = [];
+    return st;
   } catch {
     return null;
   }

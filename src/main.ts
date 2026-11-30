@@ -6,9 +6,12 @@ import {
   getTimeline,
 } from "./engine/content";
 import { createGame, hasSave, loadGame, saveGame, clearSave } from "./engine/state";
-import { applyChoice, runTimeline, type ChoiceItem, type SceneRef } from "./engine/timeline";
+import { applyChoice, checkCondition, runTimeline, type ChoiceItem, type SceneRef } from "./engine/timeline";
 import { performRound, type PlayerAction } from "./engine/battle";
-import { createWorld, isMovementEnabled, setMovementEnabled, setTargetTrigger } from "./world/world";
+import {
+  createWorld, isMovementEnabled, setMovementEnabled, setTargetTrigger,
+  setStartMap, getCurrentMapId, hasTrigger, removeRoamer, switchToMap,
+} from "./world/world";
 import type { ChoiceOption, GameState } from "./engine/types";
 
 /* ---------- helpers ---------- */
@@ -23,6 +26,8 @@ let selectedClass: string | null = null;
 /* world/play mode */
 let worldReady = false;
 let awaitingTrigger: string | null = null; // รอผู้เล่นเดินถึงจุด (explore effect)
+let awaitingHintShown = false;             // บอก "เป้าหมายอยู่แมพอื่น" แล้วหรือยัง
+let activeRoamerId: string | null = null;  // roamer ที่กำลังสู้ด้วย (จบ → หายจากแมพ)
 let npcScene: SceneRef | null = null;       // บทสนทนาย่อย (แยกจาก scene หลัก)
 let freeRoam = false;                       // เนื้อเรื่องหลักจบรึยัง
 let activeScene: SceneRef | null = null;
@@ -166,11 +171,15 @@ function handleEffect(effect: ReturnType<typeof runTimeline>, ref: SceneRef): vo
       break;
     }
     case "explore": {
-      if (!isMain) return;
+      if (!state || !isMain) return;
       awaitingTrigger = effect.trigger;
-      setTargetTrigger(effect.trigger);
+      state.objective = { trigger: effect.trigger, text: effect.journal ?? `ไปที่ ${effect.trigger}` };
+      const jt = `🎯 ${state.objective.text}`;
+      if (state.journal[state.journal.length - 1] !== jt) state.journal.push(jt);
+      awaitingHintShown = false;
       restoreMovement();
-      addLog(`🗺️ เป้าหมาย: เดินไปยังจุดเรืองแสง (WASD / ลูกศร)`, "system");
+      recheckMarker();
+      addLog(`🎯 เควส: ${state.objective.text}`, "system");
       break;
     }
     case "ended": {
@@ -213,25 +222,104 @@ function hideChoices(): void {
   $("choices").innerHTML = "";
 }
 
-/* ---------- world bridge ---------- */
+/* ---------- world bridge (v0.3 open world) ---------- */
+interface TriggerInfo {
+  id: string;
+  exit?: { to: string; spawn: string };
+  onEnter?: { timeline: string; once?: string; require?: unknown };
+}
+
+function handleTrigger(def: TriggerInfo): void {
+  if (!state || npcScene || state.battle || pendingChoice) return;
+  let advanced = false;
+  if (awaitingTrigger === def.id) {
+    awaitingTrigger = null;
+    awaitingHintShown = false;
+    setTargetTrigger(null);
+    if (state.objective?.trigger === def.id) {
+      state.journal.push(`✅ ${state.objective.text}`);
+      state.objective = null;
+    }
+    addLog(`✅ บรรลุเป้าหมาย: ${def.id}`, "system");
+    state.scene.index += 1; // ผ่าน event "explore" แล้ว เดินเรื่องต่อ
+    advanced = true;
+  }
+
+  // เล่นผลของ story ก่อน (ถ้าต้อง) — text/explore ใหม่จะตั้ง marker, onMapChange จะ recheck ให้
+  if (advanced) step();
+
+  if (def.exit) {
+    switchToMap(def.exit.to, def.exit.spawn); // onMapChange → state.map + save + recheckMarker
+    // ไม่ return — trigger บางตัว (cave_mouth) มีทั้ง exit + onEnter
+  }
+
+  // onEnter: บทสนทนาอัตโนมัติเมื่อก้าวเข้า — เนื้อเรื่องเปิด ไม่บังทาง
+  if (def.onEnter && !npcScene && !state.battle && !pendingChoice) {
+    const oe = def.onEnter;
+    const onceOk = !oe.once || !state.flags[oe.once];
+    const reqOk = !oe.require || checkCondition(oe.require as never, state.flags);
+    if (onceOk && reqOk) {
+      if (oe.once) state.flags[oe.once] = true;
+      npcScene = { timelineId: oe.timeline, index: 0 };
+      setMovementEnabled(false);
+      step(npcScene);
+    }
+  }
+}
+
+/** marker อยู่ในแมพปัจจุบัน? ไม่อยู่ → บอกทางแทน (open world ไม่บัง) */
+function recheckMarker(): void {
+  if (!state) return;
+  if (!awaitingTrigger) {
+    setTargetTrigger(null);
+    return;
+  }
+  const map = getCurrentMapId();
+  if (map && hasTrigger(map, awaitingTrigger)) {
+    setTargetTrigger(awaitingTrigger);
+  } else {
+    setTargetTrigger(null);
+    if (!awaitingHintShown) {
+      awaitingHintShown = true;
+      addLog("🧭 เป้าหมายอยู่ในแมพอื่น — เดินทางผ่านประตู/ทางออกได้อิสระ (ดูปุ่ม 📋 เควส)", "system");
+    }
+  }
+}
+
+/** ศัตรูเดินในแมพ (roamer) — จบแบบไม่แตะ timeline ไม่ autosave */
+function startRoamBattle(monsterId: string, roamerId: string): void {
+  if (!state || npcScene || state.battle || pendingChoice || !isMovementEnabled()) return;
+  const m = getMonster(monsterId);
+  if (!m) return;
+  state.battle = { monsterId, monsterHp: m.hp, round: 1, over: null, source: "roam" };
+  activeRoamerId = roamerId;
+  setMovementEnabled(false);
+  addLog(`⚔️ ${m.icon} ${m.name} โจมตีคุณระหว่างทาง!`, "system");
+  renderBattle();
+}
+
 function initWorld(): void {
   if (worldReady) return;
   worldReady = true;
   createWorld($("phaser-root"), {
-    onTrigger(id) {
-      if (!state || npcScene) return;
-      if (id === awaitingTrigger) {
-        awaitingTrigger = null;
-        setTargetTrigger(null);
-        state.scene.index += 1; // ผ่าน event "explore" แล้ว เดินเรื่องต่อ
-        step();
-      }
+    onTrigger(def) {
+      handleTrigger(def);
     },
     onNpcTalk(timelineId) {
       if (!state || npcScene || !isMovementEnabled()) return;
       npcScene = { timelineId, index: 0 };
       setMovementEnabled(false);
       step(npcScene);
+    },
+    onRoamContact(monsterId, roamerId) {
+      startRoamBattle(monsterId, roamerId);
+    },
+    onMapChange(mapId, x, y) {
+      if (!state) return;
+      state.map = mapId;
+      state.pos = { x, y };
+      saveGame(state);
+      recheckMarker();
     },
   });
 }
@@ -298,6 +386,7 @@ function doAction(action: PlayerAction): void {
 
   if (result.over) {
     const over = result.over;
+    const src = state.battle?.source;
     state.battle = null;
     hideBattle();
     if (over === "lose") {
@@ -307,8 +396,23 @@ function doAction(action: PlayerAction): void {
       return;
     }
     if (over === "win") {
+      if (src === "roam") {
+        // ชนะศัตรูเดินในแมพ → จบตรงนี้ ไม่แตะ timeline, ไม่ autosave
+        if (activeRoamerId) {
+          removeRoamer(activeRoamerId);
+          activeRoamerId = null;
+        }
+        addLog("🗺️ ผ่านไปได้ — เดินทางต่อได้เลย", "system");
+        restoreMovement();
+        return;
+      }
       state.scene.index += 1;
       step();
+      return;
+    }
+    if (src === "roam") {
+      addLog("💨 หนีออกมาได้ — แต่มันยังวนอยู่แถวนี้!", "system");
+      restoreMovement(); // roamer ยังอยู่ ไม่เกี่ยวกับ timeline
       return;
     }
     // fled → คง index ที่ battle event → เจอใหม่เมื่อ step
@@ -347,6 +451,18 @@ function openPanel(kind: string): void {
         })
         .join("");
     }
+  } else if (kind === "journal") {
+    title.textContent = "📋 เควส";
+    const lines: string[] = [];
+    lines.push(`<div class="st-line">${state.objective ? `ตอนนี้: 🎯 ${escapeHtml(state.objective.text)}` : "ตอนนี้: — (ยังไม่มีเป้าหมาย)"}</div>`);
+    lines.push(`<div class="st-line">🗺️ แผนที่: ${escapeHtml(state.map || "town")}</div>`);
+    if (state.journal.length === 0) {
+      lines.push(`<div class="st-line">(ยังไม่มีบันทึก)</div>`);
+    } else {
+      lines.push(...state.journal.slice(-20).map((j) => `<div class="hist-line">${escapeHtml(j)}</div>`));
+    }
+    body.innerHTML = lines.join("");
+    body.scrollTop = body.scrollHeight;
   } else if (kind === "history") {
     title.textContent = "📜 ประวัติ";
     body.innerHTML =
@@ -365,6 +481,7 @@ function openPanel(kind: string): void {
       <div class="st-line">• อ่านเรื่องแล้วกด <strong>ตัวเลือก</strong> เพื่อเดินเรื่อง</div>
       <div class="st-line">• ต่อสู้แบบ <strong>round</strong>: โจมตี/สกิล/ไอเทม/หนี — ทอย d20</div>
       <div class="st-line">• 💾 บันทึก / 📂 โหลด — เกม autosave ทุกจุดพัก</div>
+      <div class="st-line">• 🌍 <strong>Open World</strong>: เมือง ↔ ป่า ↔ ถ้ำ เดินได้อิสระ · 📋 ดูเควส · เจอศัตรูเดินเรื่อยๆ</div>
       <div class="st-line">• 📜 ประวัติ = ย้อนอ่านเรื่องที่ผ่านมา</div>
       <div class="st-hint">แนวคิดระบบ: jynew · OpenMW · Dialogic · OpenRPG · WorkAdventure</div>`;
   }
@@ -381,13 +498,21 @@ function enterGame(newState: GameState): void {
   showScreen("screen-game");
   clearLog();
   closePanel();
+  // open world: คืนค่าแมพ/ตำแหน่งจากเซฟ (ก่อน initWorld → create ใช้ startMapId)
+  const mapId = state.map || "town";
+  setStartMap(mapId, state.pos);
   initWorld();
+  if (worldReady && getCurrentMapId() && getCurrentMapId() !== mapId) {
+    switchToMap(mapId, undefined, state.pos); // เซฟคนละแมพ → สลับ + คืนตำแหน่ง
+  }
   // แสดงประวัติย้อนหลังเป็น log
   const recent = state.history.slice(-60);
   recent.forEach((h) => addLog(h, "narrative"));
   renderHeader();
   // reset mode จาก scene ที่บันทึกไว้
   awaitingTrigger = null;
+  awaitingHintShown = false;
+  activeRoamerId = null;
   npcScene = null;
   freeRoam = false;
   setTargetTrigger(null);

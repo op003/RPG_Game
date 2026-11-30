@@ -11,11 +11,13 @@
 3. ⚔️ **กรุณาเลือกอาชีพของคุณ** (นักรบ / โจร / จอมเวท / นักบวช)
 4. 🛡️ ยืนยันตัวละคร → เข้าสู่โลกแห่งการผจญภัย
 
-### 🗺️ สำรวจแมพ (v0.2)
-- **เดิน**: `WASD` / `ลูกศร` — ทำตามจุดเรืองแสงเมื่อมีเป้าหมาย
-- **คุย NPC**: ยืนใกล้แล้วกด `Space` / `E`
-- **ต่อสู้**: เดินถึงจุดเสี่ยง → battle แบบ round + ทอย d20
-- ระบบ: event-timeline เนื้อเรื่อง · flags/branching · save/load (autosave)
+### 🌍 Open World (v0.3)
+- **แมพ 3 ใบเชื่อมอิสระ**: เมืองอาร์คาเดีย ↔ ป่าทิศใต้ ↔ ถ้ำมังกร — เดินเข้า-ออกได้ตลอด ไม่มีทางล็อก
+- **เดิน**: `WASD` / ลูกศร — ตามจุดเรืองแสงเมื่อมีเป้าหมาย · **📋 เควส**: ปุ่มดูเป้าหมาย/บันทึก
+- **Roamers**: หมาป่า/หนู/สไลม์เดินเพ่นพ่านในแมพ — สู้ชนะแล้วหายไป หนีได้ (เจอใหม่ถ้าวนกลับ)
+- **เนื้อเรื่องไม่บังทาง**: objective ชี้เป้า (ขึ้นแมพอื่นก็มี hint), `onEnter` reaction เล่นเองเมื่อก้าวเข้าจุดสำคัญ
+- **คุย NPC**: ยืนใกล้แล้วกด `Space` / `E` · **ต่อสู้**: round-based + ทอย d20
+- ระบบ: event-timeline · flags/branching · save/load (autosave + จำตำแหน่ง/แมพ)
 
 ## พัฒนา
 
@@ -35,7 +37,7 @@ node scripts/check_timeline.mjs   # smoke check ไทม์ไลน์
 
 ```
 content/            ← เนื้อหาเป็นข้อมูล (classes/monsters/items/timelines/maps)
-content/maps/       ← แผนที่เมือง (town.json — gen ด้วย scripts/gen_town.py)
+content/maps/       ← town/forest/cave.json (gen: scripts/gen_town|forest|cave.py + preview)
 src/engine/         ← กฎเกม (timeline runner, battle, dice, save)
 src/world/          ← Phaser world (เดินสำรวจ/ชน/trigger/NPC)
 src/main.ts         ← UI + flow (D10) + โหมดเกม
