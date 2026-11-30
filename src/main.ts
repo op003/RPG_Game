@@ -11,6 +11,7 @@ import { performRound, type PlayerAction } from "./engine/battle";
 import {
   createWorld, isMovementEnabled, setMovementEnabled, setTargetTrigger,
   setStartMap, getCurrentMapId, hasTrigger, removeRoamer, switchToMap,
+  setAnalog, requestInteract, getPlayerTile,
 } from "./world/world";
 import type { ChoiceOption, GameState } from "./engine/types";
 
@@ -31,6 +32,25 @@ let activeRoamerId: string | null = null;  // roamer ที่กำลังส
 let npcScene: SceneRef | null = null;       // บทสนทนาย่อย (แยกจาก scene หลัก)
 let freeRoam = false;                       // เนื้อเรื่องหลักจบรึยัง
 let activeScene: SceneRef | null = null;
+
+/** แสดง/ซ่อนอนาล็อก+ปุ่มโต้ตอบ ตามโหมดขยับได้ */
+function syncTouch(): void {
+  $("touch-controls").classList.toggle("hidden", !(state && isMovementEnabled()));
+}
+
+/** setMovementEnabled + sync UI สัมผัส ในที่เดียว */
+function move(on: boolean): void {
+  setMovementEnabled(on);
+  syncTouch();
+}
+
+/** บันทึกพร้อมจำตำแหน่งผู้เล่น (open world) */
+function persist(): void {
+  if (!state) return;
+  const p = getPlayerTile();
+  if (p) state.pos = p;
+  saveGame(state);
+}
 
 function showScreen(id: string): void {
   document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
@@ -78,7 +98,7 @@ function renderHeader(): void {
 /* ---------- movement gate ---------- */
 function restoreMovement(): void {
   const can = !!state && !npcScene && !!(awaitingTrigger || freeRoam);
-  setMovementEnabled(can);
+  move(can);
 }
 
 /* ---------- D10: character creation flow ---------- */
@@ -134,7 +154,7 @@ function step(scene: SceneRef | null = null): void {
   const effect = runTimeline(state, (t) => addLog(t, "narrative"), ref);
   handleEffect(effect, ref);
   renderHeader();
-  saveGame(state);
+  persist();
 }
 
 function handleEffect(effect: ReturnType<typeof runTimeline>, ref: SceneRef): void {
@@ -145,7 +165,7 @@ function handleEffect(effect: ReturnType<typeof runTimeline>, ref: SceneRef): vo
       const ev = getTimeline(ref.timelineId).events[ref.index];
       if (ev.type !== "choice") return;
       pendingChoice = { options: ev.options, items: effect.options };
-      setMovementEnabled(false);
+      move(false);
       const box = $("choices");
       box.innerHTML = "";
       if (effect.prompt) {
@@ -166,7 +186,7 @@ function handleEffect(effect: ReturnType<typeof runTimeline>, ref: SceneRef): vo
       break;
     }
     case "battle": {
-      setMovementEnabled(false);
+      move(false);
       renderBattle();
       break;
     }
@@ -261,7 +281,7 @@ function handleTrigger(def: TriggerInfo): void {
     if (onceOk && reqOk) {
       if (oe.once) state.flags[oe.once] = true;
       npcScene = { timelineId: oe.timeline, index: 0 };
-      setMovementEnabled(false);
+      move(false);
       step(npcScene);
     }
   }
@@ -293,7 +313,7 @@ function startRoamBattle(monsterId: string, roamerId: string): void {
   if (!m) return;
   state.battle = { monsterId, monsterHp: m.hp, round: 1, over: null, source: "roam" };
   activeRoamerId = roamerId;
-  setMovementEnabled(false);
+  move(false);
   addLog(`⚔️ ${m.icon} ${m.name} โจมตีคุณระหว่างทาง!`, "system");
   renderBattle();
 }
@@ -308,7 +328,7 @@ function initWorld(): void {
     onNpcTalk(timelineId) {
       if (!state || npcScene || !isMovementEnabled()) return;
       npcScene = { timelineId, index: 0 };
-      setMovementEnabled(false);
+      move(false);
       step(npcScene);
     },
     onRoamContact(monsterId, roamerId) {
@@ -318,7 +338,7 @@ function initWorld(): void {
       if (!state) return;
       state.map = mapId;
       state.pos = { x, y };
-      saveGame(state);
+      persist();
       recheckMarker();
     },
   });
@@ -401,7 +421,7 @@ function doAction(action: PlayerAction): void {
     hideBattle();
     if (over === "lose") {
       // ไม่เซฟ hp=0 — ไฟล์เซฟล่าสุดยังเป็นจุดก่อน battle ที่โหลดกลับได้
-      setMovementEnabled(false);
+      move(false);
       showScreen("screen-gameover");
       return;
     }
@@ -486,7 +506,7 @@ function openPanel(kind: string): void {
   } else if (kind === "help") {
     title.textContent = "❓ วิธีเล่น";
     body.innerHTML = `
-      <div class="st-line">• <strong>เดินสำรวจ</strong>: WASD / ลูกศร — ทำตามจุดเรืองแสงเมื่อมีเป้าหมาย</div>
+      <div class="st-line">• <strong>เดินสำรวจ</strong>: WASD / ลูกศร — หรือ <strong>อนาล็อกบนจอ</strong> (ซ้ายล่าง) บนมือถือ · ปุ่ม 💬 ขวาล่าง = คุย</div>
       <div class="st-line">• <strong>คุย NPC</strong>: ยืนใกล้แล้วกด <strong>Space / E</strong></div>
       <div class="st-line">• อ่านเรื่องแล้วกด <strong>ตัวเลือก</strong> เพื่อเดินเรื่อง</div>
       <div class="st-line">• ต่อสู้แบบ <strong>round</strong>: โจมตี/สกิล/ไอเทม/หนี — ทอย d20</div>
@@ -526,7 +546,7 @@ function enterGame(newState: GameState): void {
   npcScene = null;
   freeRoam = false;
   setTargetTrigger(null);
-  setMovementEnabled(false);
+  move(false);
   if (state.battle) {
     addLog(`⚔️ ต่อสู้ต่อ! ${getMonster(state.battle.monsterId).name} ยังขวางอยู่`, "system");
     renderBattle();
@@ -575,6 +595,46 @@ function init(): void {
     enterGame(s);
   });
 
+  // touch controls: อนาล็อกเดิน + ปุ่มโต้ตอบ (Guardian Tales style)
+  {
+    const joy = $("joystick");
+    const knob = $("joystick-knob");
+    let joyId: number | null = null;
+    const joyUpdate = (e: PointerEvent): void => {
+      const r = joy.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      let dx = e.clientX - cx;
+      let dy = e.clientY - cy;
+      const max = r.width / 2;
+      const len = Math.hypot(dx, dy);
+      if (len > max) {
+        dx = (dx / len) * max;
+        dy = (dy / len) * max;
+      }
+      knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+      setAnalog(dx / max, dy / max);
+    };
+    const joyEnd = (e: PointerEvent): void => {
+      if (joyId !== e.pointerId) return;
+      joyId = null;
+      knob.style.transform = "translate(-50%, -50%)";
+      setAnalog(0, 0);
+    };
+    joy.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      joyId = e.pointerId;
+      joy.setPointerCapture(e.pointerId);
+      joyUpdate(e);
+    });
+    joy.addEventListener("pointermove", (e) => {
+      if (joyId === e.pointerId) joyUpdate(e);
+    });
+    joy.addEventListener("pointerup", joyEnd);
+    joy.addEventListener("pointercancel", joyEnd);
+    $("btn-interact").addEventListener("click", () => requestInteract());
+  }
+
   // toolbar (D5)
   document.querySelectorAll<HTMLButtonElement>(".tool[data-panel]").forEach((b) => {
     b.addEventListener("click", () => openPanel(b.dataset.panel!));
@@ -582,7 +642,7 @@ function init(): void {
   $("side-close").addEventListener("click", closePanel);
   $("tool-save").addEventListener("click", () => {
     if (!state) return;
-    saveGame(state);
+    persist();
     toast("💾 บันทึกแล้ว!");
   });
   $("tool-load").addEventListener("click", () => {

@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 0.3.1 — 2026-11-30
+
+### Added
+- **🕹️ touch controls สไตล์ Guardian Tales**: อนาล็อกเดิน (ซ้ายล่าง, pointer events ใช้ทั้งเมาส์/สัมผัส) + ปุ่ม 💬 โต้ตอบ (ขวาล่าง) — แสดงเฉพาะตอนขยับได้, คีย์บอร์ดยังใช้ได้ตามเดิม
+- **`scripts/sim_flow.ts`** — จำลอง prologue ด้วย engine จริง (esbuild+node): เช็ค 4 เส้นทาง choice/explore/battle → จบถูกต้องทุกเส้น, choice5 มี 3 ตัวเลือกเมื่อ heard_rumor ✅
+
+### Changed
+- `state.ts` แยกออกจาก Phaser (ตัด import world) — ทดสอบ engine ใน node ได้ + `persist()` ใน main จำตำแหน่งผู้เล่นก่อนเซฟ
+- วิธีเล่น: บอกการใช้อนาล็อกบนจอ · `touch-action: manipulation` กดปุ่มไม่หน่วง
+
 ## 0.3.0 — 2026-11-30
 
 ### Added

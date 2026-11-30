@@ -78,6 +78,16 @@ export function setTargetTrigger(id: string | null): void {
 export function removeRoamer(roamerId: string): void {
   sceneRef?.removeRoamer(roamerId);
 }
+/** อนาล็อกบนจอสัมผัส (Guardian Tales style) — ค่า -1..1 ต่อแกน */
+let analog = { x: 0, y: 0 };
+export function setAnalog(x: number, y: number): void {
+  analog.x = x;
+  analog.y = y;
+}
+/** ปุ่มโต้ตอบบนจอ (เทียบกับ Space/E) */
+export function requestInteract(): void {
+  sceneRef?.interact();
+}
 export function switchToMap(toId: string, spawnName?: string, pos?: { x: number; y: number }): void {
   sceneRef?.switchMap(toId, spawnName, pos);
 }
@@ -329,6 +339,10 @@ class WorldScene extends Phaser.Scene {
     this.cb?.onTrigger(def);
   }
 
+  interact(): void {
+    this.tryNpcTalk();
+  }
+
   private tryNpcTalk(): void {
     if (!movementEnabled) return;
     const p = this.player;
@@ -414,8 +428,24 @@ class WorldScene extends Phaser.Scene {
     else if (down && !up) v.setVelocityY(SPEED);
     else v.setVelocityY(0);
 
-    if (active) {
-      if (up) this.player.anims.play("walk-up", true);
+    // อนาล็อกจอสัมผัส (ถ้ากดอยู่) ทับคีย์บอร์ด
+    const aLen = Math.hypot(analog.x, analog.y);
+    const analogOn = aLen > 0.2;
+    if (analogOn) {
+      v.setVelocityX(analog.x * SPEED);
+      v.setVelocityY(analog.y * SPEED);
+    }
+
+    const walking = active || analogOn;
+    if (walking) {
+      if (analogOn) {
+        if (Math.abs(analog.x) > Math.abs(analog.y)) {
+          this.player.setFlipX(analog.x < 0);
+          this.player.anims.play(analog.x < 0 ? "walk-left" : "walk-right", true);
+        } else {
+          this.player.anims.play(analog.y < 0 ? "walk-up" : "walk-down", true);
+        }
+      } else if (up) this.player.anims.play("walk-up", true);
       else if (down) this.player.anims.play("walk-down", true);
       else if (left) this.player.anims.play("walk-left", true);
       else this.player.anims.play("walk-right", true);
