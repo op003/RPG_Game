@@ -27,3 +27,12 @@
 ## แนวคิดระบบเกม
 อ้างอิงเชิงแนวคิดจาก: **jynew** · **OpenMW** · **Dialogic** · **OpenRPG** · **WorkAdventure**
 (ดู `docs/DESIGN_REFERENCE.md` — ไม่มีการคัดลอกโค้ด/asset จาก repo เหล่านี้)
+
+## art ที่สร้างโดย AI ในโปรเจกต์นี้
+
+สร้างใน-session ด้วยเครื่องมือ generate_image ของ Arena (สไตล์ pixel art) — ใช้เสรีภายในเกมนี้:
+
+| ไฟล์ | ใช้ที่ |
+|---|---|
+| `assets/art/title_town.png` | พื้นหลังหน้าจอไตเติ้ล |
+| `assets/art/battle_cave_wolf.png` · `battle_forest_wolf.png` · `battle_cave_rat.png` · `battle_cave_slime.png` | ภาพศัตรูในจอต่อสู้ |

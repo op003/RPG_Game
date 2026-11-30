@@ -331,6 +331,16 @@ function renderBattle(): void {
   const m = getMonster(b.monsterId);
   $("battle-panel").classList.remove("hidden");
   $("enemy-icon").textContent = m.icon;
+  // ภาพศัตรู (art) — มีก็ใช้ภาพ ไม่มีก็ใช้อิโมจิ
+  const artEl = $("enemy-art") as HTMLImageElement;
+  if (m.art) {
+    artEl.src = import.meta.env.BASE_URL + m.art;
+    artEl.classList.remove("hidden");
+    $("enemy-icon").classList.add("hidden");
+  } else {
+    artEl.classList.add("hidden");
+    $("enemy-icon").classList.remove("hidden");
+  }
   $("enemy-name").textContent = `${m.name}`;
   const pct = Math.max(0, (b.monsterHp / m.hp) * 100);
   $("enemy-hp-fill").style.width = `${pct}%`;

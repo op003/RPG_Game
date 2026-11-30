@@ -31,6 +31,7 @@ export interface MonsterDef {
   id: string;
   name: string;
   icon: string;
+  art?: string; // path ภาพศัตรูสำหรับจอต่อสู้ (AI-generated)
   hp: number;
   str: number;
   dex: number;
