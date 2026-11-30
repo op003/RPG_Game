@@ -24,7 +24,7 @@ node scripts/check_timeline.mjs   # smoke check ไทม์ไลน์
 
 ## เอกสาร
 
-- [`docs/DESIGN_REFERENCE.md`](docs/DESIGN_REFERENCE.md) — เข็มทิศออกแบบจาก 4 repo อ้างอิง (jynew · OpenMW · Dialogic · OpenRPG)
+- [`docs/DESIGN_REFERENCE.md`](docs/DESIGN_REFERENCE.md) — เข็มทิศออกแบบจาก 5 repo อ้างอิง (jynew · OpenMW · Dialogic · OpenRPG · WorkAdventure)
 - [`docs/RULES.md`](docs/RULES.md) — กฎเกมคงที่ (dice/stats/combat)
 
 ## โครงสร้าง

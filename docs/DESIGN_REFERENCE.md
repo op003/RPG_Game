@@ -89,7 +89,28 @@
 
 ---
 
-## 5. ✅ ข้อตัดสินใจสำหรับแชท RPG ของเรา (สรุปเป็นแนวทาง)
+## 5. workadventure/workadventure — Virtual office สไตล์เกม RPG 16-bit (TypeScript) ⭐6k
+
+*"collaborative web application presented as a 16-bit RPG video game" · TS monorepo · push ล่าสุดวันนี้ (พ.ย. 2026) · GitHub ไม่ detect ลิขสิทธิ์ชัดเจน → ยืมแต่แนวคิด ห้ามคัดลอกโค้ด*
+
+### โครงสร้างระบบ (สังเกตจาก root + `AGENTS.md`)
+
+| ส่วน | หน้าที่ | บทเรียนสำหรับเรา |
+|---|---|---|
+| `play/` = **Svelte + Phaser** frontend | UI/เกมรันฝั่ง client | **presentation เป็นชั้นเดียวที่ถูกแทนได้** — rules ของเราไม่ผูกกับ DOM (D12) |
+| `libs/` (`@workadventure/*`) + `back/` + `messages/` (protobuf) | ระบบกลางแชร์ + backend + protocol | ถ้าวันหนึ่งมี multiplayer/ซิงก์เซฟข้ามเครื่อง → แยก protocol ออกเป็นของตัวเอง |
+| `maps/` (Tiled JSON: `Tuto`, `starter`) | **แผนที่เป็นข้อมูล** ไม่ใช่โค้ด | ถ้าอัปเกรดเป็นมุมมองสำรวจ → แผนที่/ตำแหน่งเหตุการณ์ก็เป็น content JSON (ต่อยอด D1) |
+| Zone/trigger pattern (แผนที่มีโซน → รันสคริปต์เมื่อเข้าโซน) | เหตุการณ์ผูกกับ "สถานที่" | ในเกมข้อความ: scene ≈ ห้อง/สถานที่ — อนาคตเพิ่ม "เข้าโซน → รัน timeline" ได้โดยไม่พังโครงเดิม |
+| `AGENTS.md` + `CLAUDE.md` + `docs/agent/*.md` | **เอกสารสำหรับ AI agent** ที่ทำงานใน repo (scope, lint, testing, i18n) | ทำตาม: มี docs สำหรับคน/เอเจนต์ที่จะมาช่วยต่อยอดเกมนี้ทีหลัง |
+
+### แนวคิดหลักที่ยืมมาใช้
+1. **UI = ชั้นบางๆ เหนือ rules** — วันนี้เป็นข้อความ พรุ่งนี้เป็น Phaser 2D ได้โดย rules/contents ไม่ต้องเขียนใหม่
+2. **Maps/zones เป็น data** — สถานที่เป็นเนื้อหา ไม่ใช่ตรรกะ
+3. **เอกสาร repo เป็นมิตรกับเอเจนต์** — AGENTS.md-style ช่วยให้ contributor (คนหรือ AI) เริ่มเร็ว
+
+---
+
+## 6. ✅ ข้อตัดสินใจสำหรับแชท RPG ของเรา (สรุปเป็นแนวทาง)
 
 | # | การตัดสินใจ | อ้างอิงจาก |
 |---|---|---|
@@ -104,15 +125,16 @@
 | D9 | ระบบย่อยเป็น **subsystem ที่ interface ตรงกัน** (battle/inventory/quest/dialog) คุยกับ state กลางเดียว | Dialogic_Subsystem + OpenMW interface |
 | D10 | **หน้าสร้างตัวละครเป็นขั้นตอนในเกม**: `START → "กรุณากรอกชื่อของคุณ" → "กรุณาเลือกอาชีพของคุณ" → ยืนยัน → เข้าโลก` — เป็น flow ที่เกม render เอง ไม่ใช่ถามนอกเกม | ตามที่ผู้เล่นสั่ง + Dialogic TextInput/Choice pattern |
 | D11 | **ต่อสู้แบบ round-based**: ผู้เล่นเลือก action+target ของทุกฝ่ายก่อน 1 รอบ → resolve ตามลำดับความเร็ว → สรุป | OpenRPG template round structure |
+| D12 | **presentation เป็นชั้นเดียวที่ถูกแทนได้** — engine (rules) ไม่ผูกกับ DOM/UI ทำให้วันหน้าอัปเกรด text → 2D map/ sprites ได้โดยไม่เขียน rules ใหม่ | WorkAdventure Svelte/Phaser split |
 
 ### สิ่งที่ "ไม่เอา" จากทุกโปรเจกต์
-- ❌ โค้ด/asset จริง (ลิขสิทธิ์: jynew = ชุมชนจำกัด, OpenMW = GPLv3, Dialogic = MIT → ใช้สิทธิ์ได้ แต่เป็น Godot addon ไม่ตรงกับแชทเกมเรา ยืมแต่แนวคิด)
+- ❌ โค้ด/asset จริง (ลิขสิทธิ์: jynew = ชุมชนจำกัด, OpenMW = GPLv3, Dialogic = MIT → ใช้สิทธิ์ได้ แต่เป็น Godot addon ไม่ตรงกับแชทเกมเรา ยืมแต่แนวคิด, WorkAdventure = ไม่พบไฟล์ LICENSE ชัดเจน → ยืมแต่แนวคิด)
 - ❌ ระบบกริด/3D/Godot runtime — เกมเราเป็นแชท text
 - ❌ ความซับซ้อนแบบเอนจิ้นเต็ม (navmesh, renderer, ESM parser)
 
 ---
 
-## 6. 📁 โครงสร้างไฟล์ที่จะขยายตามแนวนี้
+## 7. 📁 โครงสร้างไฟล์ที่จะขยายตามแนวนี้
 
 ```
 RPG_Game/
