@@ -11,7 +11,11 @@
 3. ⚔️ **กรุณาเลือกอาชีพของคุณ** (นักรบ / โจร / จอมเวท / นักบวช)
 4. 🛡️ ยืนยันตัวละคร → เข้าสู่โลกแห่งการผจญภัย
 
-ระบบ: event-timeline เนื้อเรื่อง · ต่อสู้ round-based + ทอย d20 · flags/branching · save/load (autosave)
+### 🗺️ สำรวจแมพ (v0.2)
+- **เดิน**: `WASD` / `ลูกศร` — ทำตามจุดเรืองแสงเมื่อมีเป้าหมาย
+- **คุย NPC**: ยืนใกล้แล้วกด `Space` / `E`
+- **ต่อสู้**: เดินถึงจุดเสี่ยง → battle แบบ round + ทอย d20
+- ระบบ: event-timeline เนื้อเรื่อง · flags/branching · save/load (autosave)
 
 ## พัฒนา
 
@@ -30,8 +34,11 @@ node scripts/check_timeline.mjs   # smoke check ไทม์ไลน์
 ## โครงสร้าง
 
 ```
-content/       ← เนื้อหาเป็นข้อมูล (classes/monsters/items/timelines)
-src/engine/    ← กฎเกม (timeline runner, battle, dice, save)
-src/main.ts    ← UI + flow (D10)
-docs/          ← กฎ + เอกสารอ้างอิง
+content/            ← เนื้อหาเป็นข้อมูล (classes/monsters/items/timelines/maps)
+content/maps/       ← แผนที่เมือง (town.json — gen ด้วย scripts/gen_town.py)
+src/engine/         ← กฎเกม (timeline runner, battle, dice, save)
+src/world/          ← Phaser world (เดินสำรวจ/ชน/trigger/NPC)
+src/main.ts         ← UI + flow (D10) + โหมดเกม
+docs/               ← กฎ + เอกสารอ้างอิง
+public/assets/      ← art (ดู CREDITS.md — CC0 / CC-BY 4.0)
 ```

@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 0.2.0 — 2026-11-30
+
+### Added
+- **🗺️ สำรวจแมพแบบ 2D (Phaser 3)** — เดินด้วย WASD/ลูกศร, ชนสิ่งกีดขวาง, กล้อง follow, zoom 2x
+- **แผนที่เมืองอาร์คาเดีย** (`content/maps/town.json`) — gen จาก `scripts/gen_town.py` + preview
+- **explore event** ใน timeline engine — เดินไปถึงจุดเรืองแสง (trigger) แล้วเนื้อเรื่องเดินต่อ
+- **NPC คุยได้** (Space/E) — บทสนทนาย่อยรันบน engine เดียวกัน (แยก scene ref)
+- **D12**: presentation เป็นชั้นเดียว — world (Phaser) / dialog overlay / battle UI สลับได้โดย rules ไม่เปลี่ยน
+- Art จาก SummerEngine/template-2d-rpg (Kenney CC0 + GDQuest CC-BY) — `public/assets/CREDITS.md`
+- เกม: โรงเตี๊ยม (ปลดล็อกข่าวลือ), ประตูใต้ (สู่ถ้ำ), ป้ายประกาศกิลด์
+
+### Fixed
+- หนีจากการต่อสู้ค้าง (fled) — เดี๋ยวนี้เผชิญหน้าใหม่ทันที
+- โครงไทม์ไลน์ใหม่พร้อม explore (checker ผ่าน: prologue 31 events / 5 ทางจบ)
+
+
 ## 0.1.0 — 2026-11-30
 
 ### Added

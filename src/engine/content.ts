@@ -3,6 +3,7 @@ import classesJson from "../../content/classes.json";
 import monstersJson from "../../content/monsters.json";
 import itemsJson from "../../content/items.json";
 import prologueJson from "../../content/timelines/prologue.json";
+import villagerJson from "../../content/timelines/villager.json";
 
 const classes = classesJson as unknown as Record<string, ClassDef>;
 const monsters = monstersJson as unknown as Record<string, MonsterDef>;
@@ -10,6 +11,7 @@ const items = itemsJson as unknown as Record<string, ItemDef>;
 
 const timelines: Record<string, TimelineDef> = {
   prologue: prologueJson as unknown as TimelineDef,
+  villager: villagerJson as unknown as TimelineDef,
 };
 
 export const CLASSES = classes;

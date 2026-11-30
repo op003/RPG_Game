@@ -71,6 +71,7 @@ export type TimelineEvent =
   | { type: "set"; key: string; value: boolean | number | string }
   | { type: "if"; condition: Condition; then: number; else?: number }
   | { type: "jump"; to: number }
+  | { type: "explore"; trigger: string }
   | { type: "reward"; gold?: number; itemId?: string; qty?: number }
   | { type: "battle"; monsterId: string }
   | { type: "end"; text?: string };

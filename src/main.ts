@@ -6,8 +6,9 @@ import {
   getTimeline,
 } from "./engine/content";
 import { createGame, hasSave, loadGame, saveGame, clearSave } from "./engine/state";
-import { applyChoice, runTimeline, type ChoiceItem } from "./engine/timeline";
+import { applyChoice, runTimeline, type ChoiceItem, type SceneRef } from "./engine/timeline";
 import { performRound, type PlayerAction } from "./engine/battle";
+import { createWorld, isMovementEnabled, setMovementEnabled, setTargetTrigger } from "./world/world";
 import type { ChoiceOption, GameState } from "./engine/types";
 
 /* ---------- helpers ---------- */
@@ -18,6 +19,13 @@ const $btn = (id: string) => document.getElementById(id) as HTMLButtonElement;
 let state: GameState | null = null;
 let pendingChoice: { options: ChoiceOption[]; items: ChoiceItem[] } | null = null;
 let selectedClass: string | null = null;
+
+/* world/play mode */
+let worldReady = false;
+let awaitingTrigger: string | null = null; // รอผู้เล่นเดินถึงจุด (explore effect)
+let npcScene: SceneRef | null = null;       // บทสนทนาย่อย (แยกจาก scene หลัก)
+let freeRoam = false;                       // เนื้อเรื่องหลักจบรึยัง
+let activeScene: SceneRef | null = null;
 
 function showScreen(id: string): void {
   document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
@@ -60,6 +68,12 @@ function renderHeader(): void {
   $("bar-mp").style.width = `${mpPct}%`;
   $("txt-hp").textContent = `${p.hp}/${p.maxHp}`;
   $("txt-mp").textContent = `${p.mp}/${p.maxMp}`;
+}
+
+/* ---------- movement gate ---------- */
+function restoreMovement(): void {
+  const can = !!state && !npcScene && !!(awaitingTrigger || freeRoam);
+  setMovementEnabled(can);
 }
 
 /* ---------- D10: character creation flow ---------- */
@@ -105,23 +119,28 @@ function escapeHtml(s: string): string {
 }
 
 /* ---------- engine step ---------- */
-function step(): void {
+function step(scene: SceneRef | null = null): void {
   if (!state) return;
+  const ref = scene ?? state.scene;
+  activeScene = ref;
   hideChoices();
   hideBattle();
   $("btn-continue-story").classList.add("hidden");
-  const effect = runTimeline(state, (t) => addLog(t, "narrative"));
-  handleEffect(effect);
+  const effect = runTimeline(state, (t) => addLog(t, "narrative"), ref);
+  handleEffect(effect, ref);
   renderHeader();
-  saveGame(state); // autosave ทุก pause point (D4)
+  saveGame(state);
 }
 
-function handleEffect(effect: ReturnType<typeof runTimeline>): void {
+function handleEffect(effect: ReturnType<typeof runTimeline>, ref: SceneRef): void {
+  const isMain = !!state && ref === state.scene;
+
   switch (effect.kind) {
     case "choice": {
-      const ev = getTimeline(state!.scene.timelineId).events[state!.scene.index];
+      const ev = getTimeline(ref.timelineId).events[ref.index];
       if (ev.type !== "choice") return;
       pendingChoice = { options: ev.options, items: effect.options };
+      setMovementEnabled(false);
       const box = $("choices");
       box.innerHTML = "";
       if (effect.prompt) {
@@ -142,19 +161,37 @@ function handleEffect(effect: ReturnType<typeof runTimeline>): void {
       break;
     }
     case "battle": {
+      setMovementEnabled(false);
       renderBattle();
       break;
     }
+    case "explore": {
+      if (!isMain) return;
+      awaitingTrigger = effect.trigger;
+      setTargetTrigger(effect.trigger);
+      restoreMovement();
+      addLog(`🗺️ เป้าหมาย: เดินไปยังจุดเรืองแสง (WASD / ลูกศร)`, "system");
+      break;
+    }
     case "ended": {
+      if (!isMain) {
+        // จบบทสนทนา NPC → คืนสู่โหมดก่อนหน้า
+        npcScene = null;
+        if (effect.text) addLog(effect.text, "system");
+        restoreMovement();
+        return;
+      }
+      freeRoam = true;
+      awaitingTrigger = null;
+      setTargetTrigger(null);
+      restoreMovement();
       if (effect.text) addLog(effect.text, "end");
       const btn = $("btn-continue-story");
       btn.textContent = "🔄 เริ่มใหม่";
       btn.classList.remove("hidden");
       btn.onclick = () => {
-        selectedClass = null;
-        $input("input-name").value = "";
-        showScreen("screen-name");
-        $input("input-name").focus();
+        clearSave();
+        location.reload();
       };
       break;
     }
@@ -164,16 +201,39 @@ function handleEffect(effect: ReturnType<typeof runTimeline>): void {
 }
 
 function onChoose(originalIndex: number): void {
-  if (!state || !pendingChoice) return;
+  if (!state || !pendingChoice || !activeScene) return;
   addLog(`▸ ${pendingChoice.options[originalIndex]?.text ?? ""}`, "choice");
-  applyChoice(state, pendingChoice.options, originalIndex);
+  applyChoice(state, pendingChoice.options, originalIndex, activeScene);
   pendingChoice = null;
-  step();
+  step(activeScene === state.scene ? null : activeScene);
 }
 
 function hideChoices(): void {
   $("choices").classList.add("hidden");
   $("choices").innerHTML = "";
+}
+
+/* ---------- world bridge ---------- */
+function initWorld(): void {
+  if (worldReady) return;
+  worldReady = true;
+  createWorld($("phaser-root"), {
+    onTrigger(id) {
+      if (!state || npcScene) return;
+      if (id === awaitingTrigger) {
+        awaitingTrigger = null;
+        setTargetTrigger(null);
+        state.scene.index += 1; // ผ่าน event "explore" แล้ว เดินเรื่องต่อ
+        step();
+      }
+    },
+    onNpcTalk(timelineId) {
+      if (!state || npcScene || !isMovementEnabled()) return;
+      npcScene = { timelineId, index: 0 };
+      setMovementEnabled(false);
+      step(npcScene);
+    },
+  });
 }
 
 /* ---------- battle (D11) ---------- */
@@ -241,7 +301,8 @@ function doAction(action: PlayerAction): void {
     state.battle = null;
     hideBattle();
     if (over === "lose") {
-      // ไม่เซฟ hp=0 — ไฟล์เซฟล่าสุดยังเป็นจุดก่อน/ต้น battle ที่โหลดกลับได้
+      // ไม่เซฟ hp=0 — ไฟล์เซฟล่าสุดยังเป็นจุดก่อน battle ที่โหลดกลับได้
+      setMovementEnabled(false);
       showScreen("screen-gameover");
       return;
     }
@@ -250,10 +311,9 @@ function doAction(action: PlayerAction): void {
       step();
       return;
     }
-    // fled → คง index ที่ battle event → เจออีกรอบเมื่อ step
-    addLog("คุณถอยออกมาชั่วคราว... แต่ยังผ่านไปไม่ได้!", "system");
-    renderBattle();
-    saveGame(state);
+    // fled → คง index ที่ battle event → เจอใหม่เมื่อ step
+    addLog("🏃 คุณถอยออกมา — แต่ศัตรูยังขวางทางอยู่! (เผชิญหน้าอีกครั้ง)", "system");
+    step();
     return;
   }
   renderBattle();
@@ -300,12 +360,13 @@ function openPanel(kind: string): void {
   } else if (kind === "help") {
     title.textContent = "❓ วิธีเล่น";
     body.innerHTML = `
+      <div class="st-line">• <strong>เดินสำรวจ</strong>: WASD / ลูกศร — ทำตามจุดเรืองแสงเมื่อมีเป้าหมาย</div>
+      <div class="st-line">• <strong>คุย NPC</strong>: ยืนใกล้แล้วกด <strong>Space / E</strong></div>
       <div class="st-line">• อ่านเรื่องแล้วกด <strong>ตัวเลือก</strong> เพื่อเดินเรื่อง</div>
-      <div class="st-line">• ต่อสู้แบบ <strong>round</strong>: เลือก โจมตี/สกิล/ไอเทม/หนี</div>
-      <div class="st-line">• ทอย <strong>d20</strong> ตอนโจมตี (20=คริติคอล, 1=พลาด)</div>
+      <div class="st-line">• ต่อสู้แบบ <strong>round</strong>: โจมตี/สกิล/ไอเทม/หนี — ทอย d20</div>
       <div class="st-line">• 💾 บันทึก / 📂 โหลด — เกม autosave ทุกจุดพัก</div>
       <div class="st-line">• 📜 ประวัติ = ย้อนอ่านเรื่องที่ผ่านมา</div>
-      <div class="st-hint">แนวคิดระบบ: jynew (battle loop) · OpenMW (interface) · Dialogic (timeline) · OpenRPG (round)</div>`;
+      <div class="st-hint">แนวคิดระบบ: jynew · OpenMW · Dialogic · OpenRPG · WorkAdventure</div>`;
   }
   $("side-panel").classList.remove("hidden");
 }
@@ -320,10 +381,17 @@ function enterGame(newState: GameState): void {
   showScreen("screen-game");
   clearLog();
   closePanel();
+  initWorld();
   // แสดงประวัติย้อนหลังเป็น log
   const recent = state.history.slice(-60);
   recent.forEach((h) => addLog(h, "narrative"));
   renderHeader();
+  // reset mode จาก scene ที่บันทึกไว้
+  awaitingTrigger = null;
+  npcScene = null;
+  freeRoam = false;
+  setTargetTrigger(null);
+  setMovementEnabled(false);
   if (state.battle) {
     addLog(`⚔️ ต่อสู้ต่อ! ${getMonster(state.battle.monsterId).name} ยังขวางอยู่`, "system");
     renderBattle();
@@ -356,7 +424,7 @@ function init(): void {
   // class (D10 step 2)
   renderClassGrid();
   $("btn-class-back").addEventListener("click", () => showScreen("screen-name"));
-  $btn("btn-class-ok").addEventListener("click", () => {
+  $("btn-class-ok").addEventListener("click", () => {
     if (!selectedClass) return;
     renderConfirm();
     showScreen("screen-confirm");
@@ -401,12 +469,7 @@ function init(): void {
   });
   $("btn-go-restart").addEventListener("click", () => {
     clearSave();
-    state = null;
-    selectedClass = null;
-    $input("input-name").value = "";
-    $("btn-continue").classList.add("hidden");
-    showScreen("screen-name");
-    $input("input-name").focus();
+    location.reload();
   });
 }
 

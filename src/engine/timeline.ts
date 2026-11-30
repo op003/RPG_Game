@@ -10,8 +10,14 @@ export interface ChoiceItem {
 export type RunnerEffect =
   | { kind: "choice"; prompt?: string; options: ChoiceItem[] }
   | { kind: "battle"; monsterId: string }
+  | { kind: "explore"; trigger: string }
   | { kind: "ended"; text?: string }
   | { kind: "idle" };
+
+export interface SceneRef {
+  timelineId: string;
+  index: number;
+}
 
 function checkCondition(cond: Condition, flags: GameState["flags"]): boolean {
   const v = flags[cond.flag];
@@ -23,37 +29,38 @@ function checkCondition(cond: Condition, flags: GameState["flags"]): boolean {
 /** รัน timeline จาก scene.index จนถึงเหตุการณ์ที่รอผู้เล่น (choice/battle/end) (D7) */
 export function runTimeline(
   state: GameState,
-  onText: (text: string) => void
+  onText: (text: string) => void,
+  scene: SceneRef = state.scene
 ): RunnerEffect {
-  const tl = getTimeline(state.scene.timelineId);
+  const tl = getTimeline(scene.timelineId);
   const guardLimit = tl.events.length * 4; // กันวงจรผิดพลาด
   let hops = 0;
 
-  while (state.scene.index < tl.events.length) {
+  while (scene.index < tl.events.length) {
     if (++hops > guardLimit) {
       return { kind: "ended", text: "⚠️ เนื้อเรื่องมีปัญหา (วงจรjump) — กรุณาโหลดเซฟ" };
     }
-    const ev: TimelineEvent = tl.events[state.scene.index];
+    const ev: TimelineEvent = tl.events[scene.index];
     switch (ev.type) {
       case "text": {
         if (ev.set) Object.assign(state.flags, ev.set);
         pushHistory(state, ev.text);
         onText(ev.text);
-        state.scene.index += 1;
+        scene.index += 1;
         break;
       }
       case "set": {
         state.flags[ev.key] = ev.value;
-        state.scene.index += 1;
+        scene.index += 1;
         break;
       }
       case "jump": {
-        state.scene.index = ev.to;
+        scene.index = ev.to;
         break;
       }
       case "if": {
         const ok = checkCondition(ev.condition, state.flags);
-        state.scene.index = ok ? ev.then : ev.else ?? state.scene.index + 1;
+        scene.index = ok ? ev.then : ev.else ?? scene.index + 1;
         break;
       }
       case "reward": {
@@ -71,7 +78,7 @@ export function runTimeline(
           pushHistory(state, msg);
           onText(msg);
         }
-        state.scene.index += 1;
+        scene.index += 1;
         break;
       }
       case "choice": {
@@ -80,6 +87,9 @@ export function runTimeline(
           .filter(({ o }) => !o.condition || checkCondition(o.condition, state.flags))
           .map(({ o, i }) => ({ i, text: o.text }));
         return { kind: "choice", prompt: ev.prompt, options };
+      }
+      case "explore": {
+        return { kind: "explore", trigger: ev.trigger };
       }
       case "battle": {
         const monster = getMonster(ev.monsterId);
@@ -105,11 +115,12 @@ export function runTimeline(
 export function applyChoice(
   state: GameState,
   options: ChoiceOption[],
-  chosenIndex: number
+  chosenIndex: number,
+  scene: SceneRef = state.scene
 ): void {
   const opt = options[chosenIndex];
   if (!opt) return;
   if (opt.set) Object.assign(state.flags, opt.set);
   pushHistory(state, `▸ เลือก: ${opt.text}`);
-  state.scene.index = opt.goto ?? state.scene.index + 1;
+  scene.index = opt.goto ?? scene.index + 1;
 }

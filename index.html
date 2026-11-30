@@ -86,9 +86,9 @@
         </header>
 
         <main id="game-main">
-          <div id="log" class="log"></div>
+          <div id="phaser-root"></div>
 
-          <!-- battle panel (D11) -->
+          <!-- battle panel (D11) — ทับโลกด้านบน -->
           <div id="battle-panel" class="battle-panel hidden">
             <div class="enemy-card">
               <div class="enemy-icon" id="enemy-icon">🐺</div>
@@ -101,12 +101,13 @@
             <div id="battle-actions" class="battle-actions"></div>
           </div>
 
-          <!-- choices -->
-          <div id="choices" class="choices"></div>
-
-          <!-- continue button for narration -->
-          <div id="continue-row" class="continue-row">
-            <button id="btn-continue-story" class="btn btn-primary hidden">▶ ดำเนินเรื่อง</button>
+          <!-- bottom overlay: dialog + choices -->
+          <div id="bottom-overlay">
+            <div id="log" class="log"></div>
+            <div id="choices" class="choices"></div>
+            <div id="continue-row" class="continue-row">
+              <button id="btn-continue-story" class="btn btn-primary hidden">▶ ดำเนินเรื่อง</button>
+            </div>
           </div>
         </main>
 
